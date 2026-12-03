@@ -1,0 +1,10 @@
+node_modules
+dist
+coverage
+*.tsbuildinfo
+.DS_Store
+.env
+
+# Viewev run output (baselines under .viewev/baselines ARE committed)
+.viewev/report
+.viewev/results

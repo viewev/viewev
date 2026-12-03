@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Viewev fixture preview</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #ffffff;
+        font-family: sans-serif;
+      }
+      .box {
+        width: 200px;
+        height: 100px;
+        background: #0f62fe;
+        color: #ffffff;
+        font-size: 20px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .spinner {
+        width: 60px;
+        height: 60px;
+        margin: 20px;
+        border: 6px solid #dddddd;
+        border-top-color: #0f62fe;
+        border-radius: 50%;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .tall {
+        height: 2000px;
+        background: linear-gradient(#ffffff, #0f62fe);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="storybook-root"></div>
+    <script>
+      // Mimics the parts of Storybook's preview that Viewev relies on: it renders the story
+      // named by ?id= and then marks the body with sb-show-main (or sb-show-errordisplay).
+      var id = new URLSearchParams(location.search).get('id');
+      var root = document.getElementById('storybook-root');
+      var box = '<div class="box">Box</div>';
+      var stories = {
+        'fixture-box--default': function () {
+          root.innerHTML = box;
+        },
+        'fixture-late--default': function () {
+          root.innerHTML = box;
+        },
+        'fixture-spinner--default': function () {
+          root.innerHTML = '<div class="spinner"></div>';
+        },
+        'fixture-tall--default': function () {
+          root.innerHTML = '<div class="tall"></div>';
+        },
+      };
+      function show(ok) {
+        document.body.classList.add(ok ? 'sb-show-main' : 'sb-show-errordisplay');
+      }
+      var render = stories[id];
+      if (!render) {
+        show(false);
+      } else if (id === 'fixture-late--default') {
+        // Renders after the load event, to prove that capture waits for readiness.
+        setTimeout(function () {
+          render();
+          show(true);
+        }, 400);
+      } else {
+        render();
+        show(true);
+      }
+    </script>
+  </body>
+</html>

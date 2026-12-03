@@ -1,0 +1,58 @@
+{
+  "v": 5,
+  "entries": {
+    "fixture-box--default": {
+      "type": "story",
+      "subtype": "story",
+      "id": "fixture-box--default",
+      "name": "Default",
+      "title": "Fixture/Box",
+      "importPath": "./box.stories.js",
+      "tags": ["dev", "test"]
+    },
+    "fixture-box--docs": {
+      "type": "docs",
+      "id": "fixture-box--docs",
+      "name": "Docs",
+      "title": "Fixture/Box",
+      "importPath": "./box.stories.js",
+      "tags": ["autodocs"]
+    },
+    "fixture-late--default": {
+      "type": "story",
+      "subtype": "story",
+      "id": "fixture-late--default",
+      "name": "Default",
+      "title": "Fixture/Late",
+      "importPath": "./late.stories.js",
+      "tags": ["dev", "test"]
+    },
+    "fixture-skipped--default": {
+      "type": "story",
+      "subtype": "story",
+      "id": "fixture-skipped--default",
+      "name": "Default",
+      "title": "Fixture/Skipped",
+      "importPath": "./skipped.stories.js",
+      "tags": ["dev", "viewev-skip"]
+    },
+    "fixture-spinner--default": {
+      "type": "story",
+      "subtype": "story",
+      "id": "fixture-spinner--default",
+      "name": "Default",
+      "title": "Fixture/Spinner",
+      "importPath": "./spinner.stories.js",
+      "tags": ["dev", "test"]
+    },
+    "fixture-tall--default": {
+      "type": "story",
+      "subtype": "story",
+      "id": "fixture-tall--default",
+      "name": "Default",
+      "title": "Fixture/Tall",
+      "importPath": "./tall.stories.js",
+      "tags": ["dev", "test"]
+    }
+  }
+}

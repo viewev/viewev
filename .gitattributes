@@ -1,0 +1,8 @@
+# Consistent line endings on macOS, Linux and Windows checkouts.
+* text=auto eol=lf
+
+# Screenshots and other binaries must never be touched by line-ending conversion.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary

@@ -1,0 +1,118 @@
+import type { BaselineResult } from '../core/baseline-run.js';
+import type { RunResult, RunSummary, ScenarioResult } from '../core/result.js';
+import type { EnvironmentInfo } from '../shared/environment.js';
+
+function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : pluralForm}`;
+}
+
+export function formatEnvironment(environment: EnvironmentInfo): string {
+  const { browser, automation, os } = environment;
+  return `Chromium ${browser.version} on ${os.platform}/${os.arch} (${automation.name} ${automation.version})`;
+}
+
+/** One line per scenario result. Returns undefined for passes unless `verbose` is set. */
+export function formatScenarioResult(result: ScenarioResult, verbose: boolean): string | undefined {
+  const { id } = result.scenario;
+  const note = result.clipped === true ? '  (clipped by the viewport)' : '';
+  const { outcome } = result;
+
+  switch (outcome.status) {
+    case 'passed':
+      return verbose ? `  pass  ${id}${note}` : undefined;
+    case 'regression':
+      if (outcome.cause === 'dimensions') {
+        const { expected, actual } = outcome;
+        return `  FAIL  ${id}  size changed ${expected.width}x${expected.height} -> ${actual.width}x${actual.height}${note}`;
+      }
+      return `  FAIL  ${id}  ${(outcome.stats.diffRatio * 100).toFixed(2)}% (${outcome.stats.diffPixels} of ${outcome.stats.totalPixels} px differ)${note}`;
+    case 'missing-baseline':
+      return `  NEW   ${id}  no baseline${note}`;
+    case 'error':
+      return `  ERR   ${id}  [${outcome.error.phase}] ${outcome.error.message}`;
+  }
+}
+
+export interface SummaryOptions {
+  readonly failOnObsolete: boolean;
+  readonly resultsPath: string;
+  readonly baselineDir: string;
+}
+
+export function formatTestSummary(
+  result: RunResult,
+  summary: RunSummary,
+  options: SummaryOptions,
+): string {
+  const lines: string[] = [''];
+  lines.push(
+    `${plural(summary.total, 'scenario')}: ${summary.passed} passed, ` +
+      `${plural(summary.regressions, 'regression')}, ` +
+      `${summary.missingBaselines} missing ${summary.missingBaselines === 1 ? 'baseline' : 'baselines'}, ` +
+      `${plural(summary.errors, 'error')}`,
+  );
+
+  if (result.obsolete.length > 0) {
+    const verdict = options.failOnObsolete ? 'fails the run' : 'warning only';
+    lines.push(
+      '',
+      `${plural(result.obsolete.length, 'obsolete baseline')} with no matching scenario (${verdict}):`,
+      ...result.obsolete.map((id) => `  ${id}`),
+      'Remove them with "viewev baseline prune --yes".',
+    );
+  }
+
+  for (const warning of result.warnings ?? []) lines.push('', `Warning: ${warning}`);
+
+  if (summary.missingBaselines > 0) {
+    lines.push('', 'Create missing baselines with "viewev baseline create".');
+  }
+  if (summary.regressions > 0) {
+    lines.push(
+      '',
+      'If the changes are intended, approve them with "viewev baseline update --filter <id>"',
+      'and review the changed images in Git before committing.',
+    );
+  }
+  lines.push('', `Baselines: ${options.baselineDir}`, `Results:   ${options.resultsPath}`, '');
+  return lines.join('\n');
+}
+
+export function formatBaselineResult(result: BaselineResult, verbose: boolean): string | undefined {
+  const { id } = result.scenario;
+  const note = result.clipped === true ? '  (clipped by the viewport)' : '';
+  const extra = result.message !== undefined ? `  ${result.message}` : '';
+
+  switch (result.action) {
+    case 'created':
+      return `  created    ${id}${note}${extra}`;
+    case 'updated':
+      return `  updated    ${id}${note}${extra}`;
+    case 'error':
+      return `  ERR        ${id}  ${result.message ?? ''}`;
+    case 'unchanged':
+      return verbose ? `  unchanged  ${id}` : undefined;
+    case 'kept':
+      return verbose ? `  kept       ${id}  baseline already exists` : undefined;
+  }
+}
+
+export function formatBaselineSummary(
+  results: readonly BaselineResult[],
+  baselineDir: string,
+): string {
+  const count = (action: BaselineResult['action']): number =>
+    results.filter((result) => result.action === action).length;
+  const lines = [
+    '',
+    `Created ${count('created')}, updated ${count('updated')}, unchanged ${count('unchanged')}, ` +
+      `kept ${count('kept')}, errors ${count('error')}.`,
+  ];
+  if (count('created') + count('updated') > 0) {
+    lines.push(
+      `Baselines are in ${baselineDir}. Review the changed images in Git before committing them.`,
+    );
+  }
+  lines.push('');
+  return lines.join('\n');
+}
