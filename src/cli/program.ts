@@ -4,6 +4,8 @@ import { ExitCode, ViewevError } from '../shared/errors.js';
 import { registerBaselineCommand } from './commands/baseline.js';
 import { registerCaptureCommand } from './commands/capture.js';
 import { registerConfigCommand } from './commands/config.js';
+import { registerDoctorCommand } from './commands/doctor.js';
+import { registerReportCommand } from './commands/report.js';
 import { registerScenariosCommand } from './commands/scenarios.js';
 import { registerTestCommand } from './commands/test.js';
 import type { CliIO, CommandContext } from './context.js';
@@ -52,6 +54,8 @@ export function createProgram(io: CliIO): BuiltProgram {
   registerScenariosCommand(program, context);
   registerTestCommand(program, context);
   registerBaselineCommand(program, context);
+  registerReportCommand(program, context);
+  registerDoctorCommand(program, context);
   registerCaptureCommand(program, context);
 
   return { program, exitCode: () => exitCode };

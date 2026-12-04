@@ -10,8 +10,8 @@ Viewev captures screenshots of your UI, compares them against approved baselines
 exactly what changed. It is product-agnostic, framework-agnostic and local-first: no hosted
 service, no database, no accounts.
 
-> **Status: early development (Phase 3, comparison and baselines).** The static HTML report and
-> the GitHub Actions workflow for pull requests are not implemented yet.
+> **Status: early development (Phase 4, reporting).** The GitHub Actions workflows for pull
+> requests and the Carbon integration are not implemented yet.
 > See [docs/architecture.md](docs/architecture.md) for the design and the phased plan.
 
 ## Planned workflow
@@ -32,10 +32,14 @@ viewev test [--filter <glob...>] [-v]        # compare against baselines; writes
 viewev baseline create                       # create missing baselines only
 viewev baseline update --filter <glob...>    # approve changed screenshots (or --all)
 viewev baseline prune [--yes]                # list or delete baselines with no scenario
+viewev report                                # render the HTML report again from the last run
+viewev doctor                                # check Node.js, config, Chromium and Storybook
 viewev capture --out <dir>                   # capture screenshots only (debugging aid)
 ```
 
-`viewev test` never writes baselines. Exit codes: `0` passed, `1` regressions, missing or
+`viewev test` never writes baselines. It writes a self-contained HTML report to
+`.viewev/report/index.html` (expected, actual and difference images, with a switch between
+expected and actual) plus `results.json`; both are ready to upload as CI artifacts. Exit codes: `0` passed, `1` regressions, missing or
 obsolete baselines, `2` execution errors, `3` configuration or usage errors.
 
 `capture` needs Chromium. Install it once with `npx playwright-core install chromium`.

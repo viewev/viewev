@@ -89,6 +89,7 @@ describe('formatTestSummary', () => {
     const text = formatTestSummary(run, summarize(run), {
       failOnObsolete: true,
       resultsPath: '.viewev/report/results.json',
+      reportPath: '.viewev/report/index.html',
       baselineDir: '.viewev/baselines/linux-chromium',
     });
 
@@ -99,12 +100,14 @@ describe('formatTestSummary', () => {
     expect(text).toContain('viewev baseline create');
     expect(text).toContain('viewev baseline update --filter <id>');
     expect(text).toContain('.viewev/report/results.json');
+    expect(text).toContain('.viewev/report/index.html');
   });
 
   it('says obsolete baselines are only a warning when they do not fail the run', () => {
     const text = formatTestSummary(run, summarize(run), {
       failOnObsolete: false,
       resultsPath: 'r',
+      reportPath: 'i',
       baselineDir: 'b',
     });
     expect(text).toContain('(warning only)');

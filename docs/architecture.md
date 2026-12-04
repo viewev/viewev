@@ -26,7 +26,7 @@ src/
   browser/playwright/   the only code that imports Playwright
   comparison/       pure image comparison with Pixelmatch
   baselines/        filesystem layout, metadata, environment checks
-  reporting/        results.json and report artifacts (static HTML in Phase 4)
+  reporting/        results.json, report artifacts and the static HTML report
   shared/           errors and exit codes, size, environment info
 ```
 
@@ -145,7 +145,7 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
 2. Scenario discovery and capture: Storybook provider, capturer interface, Playwright adapter
    (done).
 3. Comparison and baselines: Pixelmatch, baseline store, `test` and `baseline` commands (done).
-4. Reporting and CLI polish: static HTML report, filters, concurrency, diagnostics.
+4. Reporting and CLI polish: static HTML report, `report` and `doctor` commands (done).
 5. CI and Carbon: GitHub Actions, PR baseline model, Carbon integration, optional impact analysis.
 
 ## Decision log

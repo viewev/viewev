@@ -36,6 +36,7 @@ export function formatScenarioResult(result: ScenarioResult, verbose: boolean): 
 export interface SummaryOptions {
   readonly failOnObsolete: boolean;
   readonly resultsPath: string;
+  readonly reportPath: string;
   readonly baselineDir: string;
 }
 
@@ -74,7 +75,13 @@ export function formatTestSummary(
       'and review the changed images in Git before committing.',
     );
   }
-  lines.push('', `Baselines: ${options.baselineDir}`, `Results:   ${options.resultsPath}`, '');
+  lines.push(
+    '',
+    `Baselines: ${options.baselineDir}`,
+    `Report:    ${options.reportPath}`,
+    `Results:   ${options.resultsPath}`,
+    '',
+  );
   return lines.join('\n');
 }
 

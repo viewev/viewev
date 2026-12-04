@@ -1,0 +1,91 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ExitCode } from '../../src/shared/errors.js';
+import { run } from '../../src/cli/program.js';
+import { writeReport } from '../../src/reporting/report.js';
+import { scenarioFor } from '../helpers/fakes.js';
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(path.join(tmpdir(), 'viewev-report-cli-'));
+  await writeFile(
+    path.join(dir, 'viewev.config.json'),
+    JSON.stringify({ provider: { type: 'storybook', url: 'http://localhost:6006' } }),
+  );
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+async function viewev(...args: string[]) {
+  let stdout = '';
+  let stderr = '';
+  const code = await run(args, {
+    cwd: dir,
+    stdout: (text) => {
+      stdout += text;
+    },
+    stderr: (text) => {
+      stderr += text;
+    },
+  });
+  return { code, stdout, stderr };
+}
+
+const reportDir = () => path.join(dir, '.viewev', 'report');
+
+describe('viewev report', () => {
+  it('renders the report again from the last results', async () => {
+    await writeReport(reportDir(), {
+      startedAt: '2026-12-05T10:00:00.000Z',
+      durationMs: 1,
+      scenarios: [
+        {
+          scenario: scenarioFor('a--one'),
+          outcome: {
+            status: 'missing-baseline',
+            artifacts: { actual: 'artifacts/a--one.actual.png' },
+          },
+          durationMs: 1,
+        },
+      ],
+      obsolete: [],
+    });
+    await rm(path.join(reportDir(), 'index.html'));
+
+    const { code, stdout } = await viewev('report');
+
+    expect(code).toBe(ExitCode.Ok);
+    expect(stdout).toContain('Report written to');
+    expect(await readFile(path.join(reportDir(), 'index.html'), 'utf8')).toContain('a--one');
+  });
+
+  it('explains what to do when there are no results', async () => {
+    const { code, stderr } = await viewev('report');
+
+    expect(code).toBe(ExitCode.ConfigError);
+    expect(stderr).toContain('Run "viewev test" first');
+  });
+
+  it('rejects a results file that is damaged or from something else', async () => {
+    await writeReport(reportDir(), {
+      startedAt: '2026-12-05T10:00:00.000Z',
+      durationMs: 1,
+      scenarios: [],
+      obsolete: [],
+    });
+    await writeFile(path.join(reportDir(), 'results.json'), JSON.stringify({ hello: 'world' }));
+
+    const { code, stderr } = await viewev('report');
+
+    expect(code).toBe(ExitCode.ConfigError);
+    expect(stderr).toContain('not a Viewev results file');
+
+    await writeFile(path.join(reportDir(), 'results.json'), '{ nope');
+    expect((await viewev('report')).stderr).toContain('not valid JSON');
+  });
+});

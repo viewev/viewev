@@ -107,6 +107,11 @@ describe('baseline workflow (real Chromium)', () => {
     expect(artifacts).toContain('fixture-box--default.expected.png');
     expect(artifacts).toContain('fixture-box--default.actual.png');
 
+    const html = await readFile(path.join(workDir, '.viewev', 'report', 'index.html'), 'utf8');
+    expect(html).toContain('fixture-box--default');
+    expect(html).toContain('src="artifacts/fixture-box--default.diff.png"');
+    expect(html).toContain('Regression (2)');
+
     // Running the test again must not have changed what is approved.
     expect((await viewev('test')).code).toBe(ExitCode.VisualFailure);
   });
@@ -163,5 +168,15 @@ describe('baseline workflow (real Chromium)', () => {
     expect(code).toBe(ExitCode.Ok);
     expect(stdout).toContain('1 scenario: 1 passed');
     expect(stdout).not.toContain('obsolete');
+  });
+
+  it('reports a healthy setup with doctor', async () => {
+    const { code, stdout } = await viewev('doctor');
+
+    expect(code).toBe(ExitCode.Ok);
+    expect(stdout).toMatch(/ok\s+Chromium\s+Chromium \d+/);
+    expect(stdout).toMatch(/ok\s+Storybook\s+3 scenarios discovered/);
+    expect(stdout).toMatch(/ok\s+Baselines\s+3 in/);
+    expect(stdout).toContain('Everything looks good.');
   });
 });
