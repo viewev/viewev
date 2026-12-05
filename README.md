@@ -10,6 +10,19 @@ Viewev captures screenshots of your UI, compares them against approved baselines
 exactly what changed. It is product-agnostic, framework-agnostic and local-first: no hosted
 service, no database, no accounts.
 
+## Install the beta
+
+Requires Node.js 20 or later. Install the beta as a development dependency:
+
+```bash
+npm install --save-dev viewev@beta
+# or
+yarn add --dev viewev@beta
+```
+
+Install Chromium once with `npx playwright-core install chromium` (npm) or
+`yarn playwright-core install chromium` (Yarn).
+
 > **Status: early development (Phase 5, CI and branch-aware baselines).** The GitHub Actions
 > templates in [docs/ci.md](docs/ci.md) have not been run in a real repository yet.
 > See [docs/architecture.md](docs/architecture.md) for the design and the phased plan.

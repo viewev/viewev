@@ -94,6 +94,10 @@ The job summary on the run page lists regressions, changed scenarios, missing ba
 errors (Viewev writes it to `GITHUB_STEP_SUMMARY` automatically). The full report is the
 `viewev-report` artifact.
 
+For a Yarn project, add Viewev with `yarn add --dev viewev@beta`, install dependencies in CI with
+the lockfile-appropriate command (`yarn install --immutable` for modern Yarn or
+`yarn install --frozen-lockfile` for Yarn Classic), and invoke the CLI with `yarn viewev`.
+
 Pull requests from forks get a read-only token, so they can run the tests and upload artifacts
 but cannot receive baseline commits; a maintainer applies the proposal manually.
 
