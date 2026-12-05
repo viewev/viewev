@@ -68,9 +68,11 @@ describe('summarize', () => {
       total: 6,
       passed: 2,
       regressions: 2,
+      changed: 0,
       missingBaselines: 1,
       errors: 1,
       obsolete: 1,
+      removed: 0,
     });
   });
 });

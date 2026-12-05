@@ -11,16 +11,41 @@ export const SKIP_TAG = 'viewev-skip';
  */
 export const READY_SELECTOR = 'body.sb-show-main:not(.sb-show-errordisplay)';
 
+/** One way of rendering every story, for example a theme or a narrow viewport. */
+export interface StorybookVariant {
+  readonly name: string;
+  readonly globals?: Readonly<Record<string, string>>;
+  readonly viewport?: Size;
+}
+
 export interface ConversionOptions {
   readonly baseUrl: string;
   readonly viewport: Size;
+  /** Empty or missing means every story is captured once, without a variant. */
+  readonly variants?: readonly StorybookVariant[];
 }
 
-export function storyUrl(baseUrl: string, storyId: string): string {
+/**
+ * Builds the preview URL of a story. `globals` use Storybook's own URL syntax
+ * (`globals=key:value;key:value`), which the config schema restricts to safe characters.
+ */
+export function storyUrl(
+  baseUrl: string,
+  storyId: string,
+  globals?: Readonly<Record<string, string>>,
+): string {
   const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`;
   const url = new URL('iframe.html', base);
   url.searchParams.set('id', storyId);
   url.searchParams.set('viewMode', 'story');
+  if (globals !== undefined && Object.keys(globals).length > 0) {
+    url.searchParams.set(
+      'globals',
+      Object.entries(globals)
+        .map(([key, value]) => `${key}:${value}`)
+        .join(';'),
+    );
+  }
   return url.toString();
 }
 
@@ -44,17 +69,31 @@ export function toStorybookScenarios(
   entries: readonly StorybookEntry[],
   options: ConversionOptions,
 ): VisualScenario[] {
-  return entries.filter(isCapturableStory).map((entry): VisualScenario => ({
-    id: toScenarioId(entry.id) as ScenarioId,
-    name: `${entry.title} / ${entry.name}`,
-    group: entry.title
-      .split('/')
-      .map((segment) => segment.trim())
-      .filter((segment) => segment.length > 0),
-    target: { kind: 'url', url: storyUrl(options.baseUrl, entry.id) },
-    origin: { provider: 'storybook', ref: entry.id },
-    viewport: options.viewport,
-    capture: { waitForSelector: READY_SELECTOR },
-    ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-  }));
+  const variants: ReadonlyArray<StorybookVariant | undefined> =
+    options.variants !== undefined && options.variants.length > 0 ? options.variants : [undefined];
+
+  return entries.filter(isCapturableStory).flatMap((entry) =>
+    variants.map((variant): VisualScenario => {
+      const baseId = toScenarioId(entry.id);
+      return {
+        id: (variant === undefined ? baseId : `${baseId}@${variant.name}`) as ScenarioId,
+        name:
+          `${entry.title} / ${entry.name}` + (variant === undefined ? '' : ` [${variant.name}]`),
+        group: entry.title
+          .split('/')
+          .map((segment) => segment.trim())
+          .filter((segment) => segment.length > 0),
+        target: { kind: 'url', url: storyUrl(options.baseUrl, entry.id, variant?.globals) },
+        origin: {
+          provider: 'storybook',
+          ref: entry.id,
+          ...(entry.importPath !== undefined ? { source: entry.importPath } : {}),
+        },
+        viewport: variant?.viewport ?? options.viewport,
+        ...(variant !== undefined ? { variant: { name: variant.name } } : {}),
+        capture: { waitForSelector: READY_SELECTOR },
+        ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+      };
+    }),
+  );
 }

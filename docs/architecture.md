@@ -103,14 +103,21 @@ by explicit configuration, never by hiding large areas.
 - `viewev test` never writes baselines. `baseline create` writes only missing ones.
   `baseline update` overwrites existing ones and requires a filter or `--all`. `baseline prune`
   removes obsolete ones.
+- A test can read approved baselines directly from a Git ref. The file store remains the writer;
+  branch lookup is a read-only baseline source, outside comparison. The target ref must already
+  be available in the local Git object database.
 - Baselines are stored in plain Git. Git LFS is not used for now.
 
 ## Pull requests
 
-CI compares the screenshot from the PR code against the baselines from the target branch. It
-never generates a baseline from the PR itself.
+CI compares the screenshot from the PR code against the baselines from the target branch. In
+GitHub Actions, Viewev reads that branch from `GITHUB_BASE_REF`; other CI systems can pass
+`--base-ref` or configure `baselines.baseRef`. The target ref must be fetched before the command
+runs. Viewev never generates the approved baseline from the PR itself.
 
-Intended visual changes travel as baseline changes in the PR (Phase 5):
+Intended visual changes travel as baseline changes in the PR (implemented; templates in
+[ci.md](ci.md)). Run `viewev test --proposed-dir <PR baselines>`; Viewev reads approved baselines
+from the target branch:
 
 1. A scenario that fails against the target-branch baseline is checked against the baseline the
    PR proposes, if the PR changes one.
@@ -127,6 +134,14 @@ the PR is a proposed, reviewable change in the same way.
 CI security: tests run on `pull_request` with read-only permissions and no secrets. Baseline
 updates run in a separate workflow started by a maintainer, on trusted refs. `pull_request_target`
 is never combined with a checkout of PR code.
+
+## Variants
+
+A variant is another way of rendering every story, such as a theme or a narrow viewport. The
+config lists them; the Storybook adapter expands each story into one scenario per variant with
+ids like `button--primary@g100`, passing Storybook globals through the story URL. The core
+never knows what a variant means. Baseline sidecars record the variant, and without variants
+nothing changes.
 
 ## Dependencies
 
@@ -146,7 +161,10 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
    (done).
 3. Comparison and baselines: Pixelmatch, baseline store, `test` and `baseline` commands (done).
 4. Reporting and CLI polish: static HTML report, `report` and `doctor` commands (done).
-5. CI and Carbon: GitHub Actions, PR baseline model, Carbon integration, optional impact analysis.
+5. CI and branch-aware baselines: GitHub Actions summary, PR baseline model, Git ref lookup and
+   optional impact analysis are implemented. The workflow templates still need validation in a
+   consumer repository. Carbon-specific integration is deferred; Storybook remains the generic
+   framework integration.
 
 ## Decision log
 
@@ -156,7 +174,7 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
 | Platforms          | macOS, Linux and Windows; baselines keyed by environment                              |
 | Capture area       | Viewport only                                                                         |
 | Sharp              | Dropped from v1; `pngjs` instead                                                      |
-| Variants           | In the model and ids now, implemented later                                           |
+| Variants           | Implemented in the Storybook adapter and baseline metadata                            |
 | Obsolete baselines | Fail by default                                                                       |
 | Git LFS            | Not for now                                                                           |
 | Package manager    | npm                                                                                   |

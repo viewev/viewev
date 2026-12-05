@@ -31,7 +31,7 @@ const implementationImports = {
 };
 
 export default tseslint.config(
-  { ignores: ['dist', 'coverage', 'node_modules', '.viewev'] },
+  { ignores: ['dist', 'coverage', 'node_modules', '.viewev', '.spike'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

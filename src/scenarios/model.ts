@@ -47,6 +47,8 @@ export type ScenarioTarget = { readonly kind: 'url'; readonly url: string };
 export interface ScenarioOrigin {
   readonly provider: string;
   readonly ref: string;
+  /** The source file that defines the scenario, when the provider knows it (for impact analysis). */
+  readonly source?: string;
 }
 
 export interface ScenarioCaptureOptions {

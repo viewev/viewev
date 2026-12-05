@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { summarize } from '../core/result.js';
-import type { RunResult, RunSummary, ScenarioOutcome } from '../core/result.js';
+import type { RunResult, RunSummary, ScenarioOutcome, SelectionInfo } from '../core/result.js';
 import type { EnvironmentInfo } from '../shared/environment.js';
 import type { Size } from '../shared/size.js';
 
@@ -27,6 +27,10 @@ export interface ResultsFile {
     readonly outcome: ScenarioOutcome;
   }>;
   readonly obsolete: readonly string[];
+  /** Baselines that the change under test removes together with their scenario. */
+  readonly removed: readonly string[];
+  /** Present when impact analysis chose the scenarios. */
+  readonly selection?: SelectionInfo;
 }
 
 /** The machine-readable result of a run; the HTML report is rendered from it. */
@@ -51,6 +55,8 @@ export function toResultsFile(result: RunResult): ResultsFile {
       outcome,
     })),
     obsolete: result.obsolete,
+    removed: result.removed ?? [],
+    ...(result.selection !== undefined ? { selection: result.selection } : {}),
   };
 }
 

@@ -1,5 +1,5 @@
 import type { BaselineResult } from '../core/baseline-run.js';
-import type { RunResult, RunSummary, ScenarioResult } from '../core/result.js';
+import type { RunResult, RunSummary, ScenarioResult, SelectionInfo } from '../core/result.js';
 import type { EnvironmentInfo } from '../shared/environment.js';
 
 function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
@@ -26,6 +26,8 @@ export function formatScenarioResult(result: ScenarioResult, verbose: boolean): 
         return `  FAIL  ${id}  size changed ${expected.width}x${expected.height} -> ${actual.width}x${actual.height}${note}`;
       }
       return `  FAIL  ${id}  ${(outcome.stats.diffRatio * 100).toFixed(2)}% (${outcome.stats.diffPixels} of ${outcome.stats.totalPixels} px differ)${note}`;
+    case 'changed':
+      return `  CHG   ${id}  ${outcome.change === 'added' ? 'new baseline' : 'baseline update'} proposed by this change${note}`;
     case 'missing-baseline':
       return `  NEW   ${id}  no baseline${note}`;
     case 'error':
@@ -49,9 +51,26 @@ export function formatTestSummary(
   lines.push(
     `${plural(summary.total, 'scenario')}: ${summary.passed} passed, ` +
       `${plural(summary.regressions, 'regression')}, ` +
+      (summary.changed > 0 ? `${summary.changed} changed by this change, ` : '') +
       `${summary.missingBaselines} missing ${summary.missingBaselines === 1 ? 'baseline' : 'baselines'}, ` +
       `${plural(summary.errors, 'error')}`,
   );
+
+  if (summary.changed > 0) {
+    lines.push(
+      '',
+      `${summary.changed} visual ${summary.changed === 1 ? 'change is' : 'changes are'} proposed by this change`,
+      'and do not fail the run. Review the baseline images in the pull request to approve them.',
+    );
+  }
+
+  if ((result.removed ?? []).length > 0) {
+    lines.push(
+      '',
+      `${plural((result.removed ?? []).length, 'baseline')} removed by this change:`,
+      ...(result.removed ?? []).map((id) => `  ${id}`),
+    );
+  }
 
   if (result.obsolete.length > 0) {
     const verdict = options.failOnObsolete ? 'fails the run' : 'warning only';
@@ -61,6 +80,10 @@ export function formatTestSummary(
       ...result.obsolete.map((id) => `  ${id}`),
       'Remove them with "viewev baseline prune --yes".',
     );
+  }
+
+  if (result.selection !== undefined) {
+    lines.push('', ...formatSelectionNote(result.selection));
   }
 
   for (const warning of result.warnings ?? []) lines.push('', `Warning: ${warning}`);
@@ -83,6 +106,23 @@ export function formatTestSummary(
     '',
   );
   return lines.join('\n');
+}
+
+/** Explains how the scenarios were chosen when impact analysis (--changed) took part. */
+export function formatSelectionNote(selection: SelectionInfo): string[] {
+  if (selection.mode === 'all') {
+    return [
+      `Impact analysis: every scenario runs (${selection.total}). ${selection.reason ?? ''}`.trim(),
+    ];
+  }
+  const since =
+    selection.baseRef !== undefined
+      ? ` since the merge base with ${selection.baseRef} (${selection.changedFileCount ?? 0} changed files)`
+      : '';
+  return [
+    `Impact analysis: ${selection.selected} of ${selection.total} scenarios selected${since}.`,
+    'Scenarios that were not selected were not tested, so this run is not full visual coverage.',
+  ];
 }
 
 export function formatBaselineResult(result: BaselineResult, verbose: boolean): string | undefined {

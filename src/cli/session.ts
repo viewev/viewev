@@ -3,19 +3,27 @@ import type { CaptureSession } from '../browser/types.js';
 import type { LoadedConfig } from '../config/load.js';
 import { captureEnvironmentFrom } from '../core/capture-settings.js';
 import { discoverScenarios } from '../core/discovery.js';
+import type { SelectionInfo } from '../core/result.js';
 import { selectScenarios } from '../core/selection.js';
 import type { VisualScenario } from '../scenarios/model.js';
 import { ConfigError } from '../shared/errors.js';
 import { loadConfigFor, openConfiguredStorybook } from './context.js';
 import type { CommandContext } from './context.js';
 import { formatEnvironment } from './format.js';
+import { selectByImpact } from './impact.js';
+import type { ImpactRequest } from './impact.js';
 
 export interface Discovery {
   readonly loaded: LoadedConfig;
   /** Every scenario the provider found, before filtering. */
   readonly discovered: readonly VisualScenario[];
-  /** The scenarios that pass the include and exclude filters (or --filter). */
+  /**
+   * The scenarios to run: those that pass the include and exclude filters (or --filter) and,
+   * with --changed, that the change affects.
+   */
   readonly selected: readonly VisualScenario[];
+  /** Present when impact analysis took part in choosing `selected`. */
+  readonly impact?: SelectionInfo;
 }
 
 /** Loads the config, opens the Storybook, discovers and filters scenarios, then cleans up. */
@@ -23,6 +31,7 @@ export async function withDiscovery<T>(
   context: CommandContext,
   filter: readonly string[] | undefined,
   action: (discovery: Discovery) => Promise<T>,
+  impact?: ImpactRequest,
 ): Promise<T> {
   const loaded = await loadConfigFor(context);
   const source = await openConfiguredStorybook(loaded);
@@ -30,18 +39,28 @@ export async function withDiscovery<T>(
     const discovered = await discoverScenarios(source.provider, {
       signal: new AbortController().signal,
     });
-    const selected = selectScenarios(discovered, {
+    const filtered = selectScenarios(discovered, {
       include: filter ?? loaded.config.include,
       exclude: loaded.config.exclude,
     });
-    return await action({ loaded, discovered, selected });
+
+    if (impact === undefined) {
+      return await action({ loaded, discovered, selected: filtered });
+    }
+    const plan = await selectByImpact(loaded, discovered, filtered, impact);
+    return await action({ loaded, discovered, selected: plan.selected, impact: plan.info });
   } finally {
     await source.close();
   }
 }
 
+/**
+ * Stops runs that would do nothing by mistake. With impact analysis an empty selection is a
+ * legitimate result ("this change affects no scenario"), unless the filters already left nothing.
+ */
 export function requireSelection(discovery: Discovery): void {
-  if (discovery.selected.length === 0) {
+  const affectedNothing = discovery.impact !== undefined && discovery.impact.total > 0;
+  if (discovery.selected.length === 0 && !affectedNothing) {
     throw new ConfigError(
       `No scenarios selected (${discovery.discovered.length} discovered). ` +
         'Check --filter, include and exclude.',

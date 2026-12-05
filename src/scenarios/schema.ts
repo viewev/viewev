@@ -23,7 +23,13 @@ const scenarioSchema = z
     name: z.string().min(1),
     group: z.array(z.string().min(1)).optional(),
     target: z.object({ kind: z.literal('url'), url: z.string().url() }).strict(),
-    origin: z.object({ provider: z.string().min(1), ref: z.string().min(1) }).strict(),
+    origin: z
+      .object({
+        provider: z.string().min(1),
+        ref: z.string().min(1),
+        source: z.string().min(1).optional(),
+      })
+      .strict(),
     viewport: sizeSchema,
     variant: z.record(z.string()).optional(),
     capture: z

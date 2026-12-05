@@ -13,11 +13,12 @@ export function escapeHtml(value: string): string {
 
 const e = escapeHtml;
 
-const STATUS_ORDER = ['error', 'regression', 'missing-baseline', 'passed'] as const;
+const STATUS_ORDER = ['error', 'regression', 'changed', 'missing-baseline', 'passed'] as const;
 
 const STATUS_LABELS: Record<ScenarioEntry['outcome']['status'], string> = {
   error: 'Error',
   regression: 'Regression',
+  changed: 'Changed in this PR',
   'missing-baseline': 'No baseline',
   passed: 'Passed',
 };
@@ -82,6 +83,11 @@ function summaryText(scenario: ScenarioEntry): string {
         : `${percent(outcome.stats.diffRatio)} different (${outcome.stats.diffPixels} of ${outcome.stats.totalPixels} px)`;
     case 'missing-baseline':
       return 'no approved baseline yet';
+    case 'changed':
+      if (outcome.change === 'added') return 'new baseline proposed by this change';
+      return outcome.cause === 'dimensions'
+        ? `baseline update proposed: size ${outcome.expected.width}x${outcome.expected.height} → ${outcome.actual.width}x${outcome.actual.height}`
+        : `baseline update proposed: ${percent(outcome.stats.diffRatio)} different from the approved baseline`;
     case 'error':
       return `[${outcome.error.phase}] ${outcome.error.message}`;
   }
@@ -96,6 +102,15 @@ function body(scenario: ScenarioEntry): string {
       return `<p class="error-text">${e(outcome.error.message)}</p>`;
     case 'missing-baseline':
       return `<div class="images">${figure('Actual', outcome.artifacts.actual, id)}</div>`;
+    case 'changed': {
+      const { expected, actual, diff } = outcome.artifacts;
+      return (
+        `<p class="muted">The approved baseline differs, but this change proposes a matching one. ` +
+        `Review the baseline images in the pull request.</p>` +
+        `<div class="images">${figure('Approved', expected, id)}${figure('New', actual, id)}` +
+        `${figure('Difference', diff, id)}</div>${blink(expected, actual, id)}`
+      );
+    }
     case 'regression': {
       const { expected, actual, diff } = outcome.artifacts;
       return (
@@ -136,7 +151,7 @@ h1{margin:0 0 4px;font-size:22px}h2{font-size:16px;margin:24px 0 8px}
 .counts button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:6px 12px;cursor:pointer;font:inherit}
 .counts button[aria-pressed=true]{border-color:var(--info);outline:1px solid var(--info)}
 .badge{display:inline-block;border-radius:4px;padding:0 8px;font-size:12px;font-weight:600;color:#fff}
-.badge.passed{background:var(--ok)}.badge.regression,.badge.error{background:var(--bad)}.badge.missing-baseline{background:var(--warn);color:#161616}
+.badge.passed{background:var(--ok)}.badge.changed{background:var(--info)}.badge.regression,.badge.error{background:var(--bad)}.badge.missing-baseline{background:var(--warn);color:#161616}
 .scenario{border:1px solid var(--line);border-radius:6px;margin:8px 0;background:var(--card)}
 .scenario.row{padding:6px 12px}details.scenario>summary{padding:8px 12px;cursor:pointer}
 details.scenario>*:not(summary){margin:8px 12px 12px}
@@ -146,6 +161,7 @@ figcaption{font-weight:600;margin-bottom:4px}img{max-width:100%;height:auto;bord
 .meta{border-collapse:collapse}.meta th{text-align:left;padding:2px 16px 2px 0;color:var(--muted);font-weight:500}
 .error-text{color:var(--bad);font-family:ui-monospace,Menlo,Consolas,monospace}
 .warnings{border-left:4px solid var(--warn);padding:4px 12px;background:var(--card)}
+.notice{border-left:4px solid var(--info);padding:6px 12px;margin:12px 0;background:var(--card)}
 ul.plain{padding-left:20px}
 `;
 
@@ -186,6 +202,7 @@ export function renderReportHtml(file: ResultsFile): string {
     all: summary.total,
     error: summary.errors,
     regression: summary.regressions,
+    changed: summary.changed,
     'missing-baseline': summary.missingBaselines,
     passed: summary.passed,
   };
@@ -212,9 +229,28 @@ export function renderReportHtml(file: ResultsFile): string {
         `${e(file.environment.os.arch)} (${e(file.environment.automation.name)} ` +
         `${e(file.environment.automation.version)})`;
 
+  const selection = file.selection;
+  const selectionHtml =
+    selection === undefined
+      ? ''
+      : selection.mode === 'all'
+        ? `<div class="notice">Impact analysis: every scenario ran. ${e(selection.reason ?? '')}</div>`
+        : `<div class="notice">Selective run: ${selection.selected} of ${selection.total} scenarios were selected` +
+          `${selection.baseRef !== undefined ? ` for the changes since ${e(selection.baseRef)}` : ''}` +
+          ` (${selection.changedFileCount ?? 0} changed files). Scenarios that were not selected were ` +
+          'not tested, so this report is not full visual coverage.</div>';
+
   const warnings =
     file.warnings.length > 0
       ? `<h2>Warnings</h2><div class="warnings">${file.warnings.map((w) => `<p>${e(w)}</p>`).join('')}</div>`
+      : '';
+
+  const removed = file.removed ?? [];
+  const removedHtml =
+    removed.length > 0
+      ? `<h2>Baselines removed by this change (${removed.length})</h2>` +
+        '<p class="muted">Their scenarios no longer exist and this change deletes the baselines too.</p>' +
+        `<ul class="plain">${removed.map((id) => `<li class="id">${e(id)}</li>`).join('')}</ul>`
       : '';
 
   const obsolete =
@@ -237,6 +273,7 @@ export function renderReportHtml(file: ResultsFile): string {
 <h1>Viewev report</h1>
 <div class="muted"><time datetime="${e(file.startedAt)}">${e(file.startedAt)}</time> · ${file.durationMs} ms</div>
 <div class="muted">${environment}</div>
+${selectionHtml}
 <div class="counts">${buttons}</div>
 </header>
 <main data-filter="all">
@@ -244,6 +281,7 @@ ${warnings}
 <h2>Scenarios</h2>
 ${sorted.length > 0 ? sorted.map(scenarioHtml).join('\n') : '<p class="muted">No scenarios were run.</p>'}
 ${obsolete}
+${removedHtml}
 </main>
 <footer class="muted">Generated by Viewev. Approve intended changes with <code>viewev baseline update</code> and review the changed images in Git.</footer>
 <script>${SCRIPT}</script>

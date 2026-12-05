@@ -16,6 +16,8 @@ export interface ResolvedPaths {
   readonly baselines: string;
   readonly report: string;
   readonly storybookStaticDir?: string;
+  /** Absolute path of the impact analysis module, when impact analysis is configured. */
+  readonly impactModule?: string;
 }
 
 export interface LoadedConfig {
@@ -115,10 +117,12 @@ export async function loadConfig(options: LoadConfigOptions): Promise<LoadedConf
   const config = parseConfig(raw, `config (${path.basename(configFile)})`);
 
   const staticDir = config.provider.staticDir;
+  const impactModule = config.impact?.module;
   const paths: ResolvedPaths = {
     baselines: path.resolve(rootDir, config.baselines.dir),
     report: path.resolve(rootDir, config.report.dir),
     ...(staticDir !== undefined ? { storybookStaticDir: path.resolve(rootDir, staticDir) } : {}),
+    ...(impactModule !== undefined ? { impactModule: path.resolve(rootDir, impactModule) } : {}),
   };
 
   return { rootDir, configFile, config, paths };

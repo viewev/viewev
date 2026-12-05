@@ -15,6 +15,7 @@ const entrySchema = z
     type: z.string().optional(),
     subtype: z.string().optional(),
     tags: z.array(z.string()).optional(),
+    importPath: z.string().min(1).optional(),
   })
   .passthrough();
 

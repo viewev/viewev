@@ -50,6 +50,19 @@ describe('cli', () => {
     expect(stderr).toContain('frobnicate');
   });
 
+  it('requires one approved baseline source', async () => {
+    const { code, stderr } = await runCli([
+      'test',
+      '--baseline-dir',
+      'approved',
+      '--base-ref',
+      'origin/main',
+    ]);
+
+    expect(code).toBe(ExitCode.ConfigError);
+    expect(stderr).toContain('Use either --baseline-dir or --base-ref');
+  });
+
   it('config check succeeds for a valid config', async () => {
     await writeFile(
       path.join(dir, 'viewev.config.json'),

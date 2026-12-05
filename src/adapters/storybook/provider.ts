@@ -8,6 +8,7 @@ import type {
 import { ConfigError, ExitCode, ViewevError } from '../../shared/errors.js';
 import type { Size } from '../../shared/size.js';
 import { toStorybookScenarios } from './scenarios.js';
+import type { StorybookVariant } from './scenarios.js';
 import { startStaticServer } from './static-server.js';
 import type { StaticServer } from './static-server.js';
 import { parseStorybookIndex } from './storybook-index.js';
@@ -22,6 +23,8 @@ export interface OpenStorybookOptions {
   /** Absolute path of a built Storybook directory. */
   readonly staticDir?: string;
   readonly viewport: Size;
+  /** Render every story once per variant. Empty or missing means once, without a variant. */
+  readonly variants?: readonly StorybookVariant[];
 }
 
 export interface StorybookSource {
@@ -134,7 +137,11 @@ export async function openStorybook(options: OpenStorybookOptions): Promise<Stor
     name: 'storybook',
     async discover(context: ScenarioProviderContext): Promise<readonly VisualScenario[]> {
       const entries = await loadEntries(baseUrl, context.signal);
-      return toStorybookScenarios(entries, { baseUrl, viewport: options.viewport });
+      return toStorybookScenarios(entries, {
+        baseUrl,
+        viewport: options.viewport,
+        ...(options.variants !== undefined ? { variants: options.variants } : {}),
+      });
     },
   };
 

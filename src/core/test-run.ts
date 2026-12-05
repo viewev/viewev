@@ -1,5 +1,5 @@
 import { environmentDifferences } from '../baselines/environment-check.js';
-import type { BaselineStore } from '../baselines/types.js';
+import type { BaselineReader } from '../baselines/types.js';
 import type { CaptureSession } from '../browser/types.js';
 import type { ComparisonOptions, ImageComparator } from '../comparison/types.js';
 import type { ViewevConfig } from '../config/schema.js';
@@ -7,13 +7,27 @@ import type { ScenarioId, VisualScenario } from '../scenarios/model.js';
 import type { ArtifactWriter } from './artifacts.js';
 import { captureRequestFor } from './capture-settings.js';
 import { mapWithConcurrency } from './pool.js';
-import type { RunResult, ScenarioError, ScenarioOutcome, ScenarioResult } from './result.js';
+import type {
+  RunResult,
+  ScenarioError,
+  ScenarioOutcome,
+  ScenarioResult,
+  SelectionInfo,
+} from './result.js';
 
 export interface TestRunDeps {
   readonly session: CaptureSession;
-  readonly store: BaselineStore;
+  /** The approved baselines. The only thing a scenario is judged against. */
+  readonly store: BaselineReader;
   readonly compare: ImageComparator;
   readonly artifacts: ArtifactWriter;
+  /**
+   * Baselines proposed by the change under test (a pull request). A difference from the
+   * approved baselines that matches a proposed baseline is reported as "changed" instead of
+   * a regression, so reviewers see exactly which visual changes the change makes. The
+   * proposal is never trusted on its own: it only counts if the screenshot matches it.
+   */
+  readonly proposed?: BaselineReader;
 }
 
 export interface TestRunOptions {
@@ -22,6 +36,8 @@ export interface TestRunOptions {
   readonly scenarios: readonly VisualScenario[];
   /** Every discovered scenario, before filtering; baselines without one are obsolete. */
   readonly discoveredIds: readonly ScenarioId[];
+  /** How the scenarios were chosen, recorded in the result when impact analysis took part. */
+  readonly selection?: SelectionInfo;
   readonly onResult?: (result: ScenarioResult) => void;
 }
 
@@ -67,16 +83,31 @@ async function evaluateScenario(
   }
 
   const clipped = captured.clipped;
+  const options = comparisonOptionsFor(scenario, config);
   let phase: ScenarioError['phase'] = 'baseline';
   try {
-    const baseline = await deps.store.read(scenario.id);
-    if (baseline === undefined) {
+    const approved = await deps.store.read(scenario.id);
+    // Only looked at when the screenshot differs from what is approved.
+    const proposalMatches = async (): Promise<boolean> => {
+      const proposed = await deps.proposed?.read(scenario.id);
+      return (
+        proposed !== undefined && deps.compare(proposed.png, captured.png, options).kind === 'match'
+      );
+    };
+
+    if (approved === undefined) {
+      const matches = await proposalMatches();
       const actual = await deps.artifacts.write(scenario.id, 'actual', captured.png);
-      return { outcome: { status: 'missing-baseline', artifacts: { actual } }, clipped };
+      return {
+        outcome: matches
+          ? { status: 'changed', change: 'added', artifacts: { actual } }
+          : { status: 'missing-baseline', artifacts: { actual } },
+        clipped,
+      };
     }
 
     const differences = environmentDifferences(
-      baseline.metadata.environment,
+      approved.metadata.environment,
       deps.session.environment,
     );
     if (differences.length > 0) {
@@ -88,36 +119,46 @@ async function evaluateScenario(
     }
 
     phase = 'compare';
-    const result = deps.compare(baseline.png, captured.png, comparisonOptionsFor(scenario, config));
-
+    const result = deps.compare(approved.png, captured.png, options);
     if (result.kind === 'match') {
       return { outcome: { status: 'passed', stats: result.stats }, clipped };
     }
 
-    const expected = await deps.artifacts.write(scenario.id, 'expected', baseline.png);
+    const expected = await deps.artifacts.write(scenario.id, 'expected', approved.png);
     const actual = await deps.artifacts.write(scenario.id, 'actual', captured.png);
+    const status = (await proposalMatches()) ? 'changed' : 'regression';
 
     if (result.cause === 'dimensions') {
+      const artifacts = { expected, actual };
       return {
-        outcome: {
-          status: 'regression',
-          cause: 'dimensions',
-          expected: result.expected,
-          actual: result.actual,
-          artifacts: { expected, actual },
-        },
+        outcome:
+          status === 'changed'
+            ? {
+                status,
+                change: 'modified',
+                cause: 'dimensions',
+                expected: result.expected,
+                actual: result.actual,
+                artifacts,
+              }
+            : {
+                status,
+                cause: 'dimensions',
+                expected: result.expected,
+                actual: result.actual,
+                artifacts,
+              },
         clipped,
       };
     }
 
     const diff = await deps.artifacts.write(scenario.id, 'diff', result.diffPng);
+    const artifacts = { expected, actual, diff };
     return {
-      outcome: {
-        status: 'regression',
-        cause: 'pixels',
-        stats: result.stats,
-        artifacts: { expected, actual, diff },
-      },
+      outcome:
+        status === 'changed'
+          ? { status, change: 'modified', cause: 'pixels', stats: result.stats, artifacts }
+          : { status, cause: 'pixels', stats: result.stats, artifacts },
       clipped,
     };
   } catch (error) {
@@ -151,7 +192,16 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
   );
 
   const known = new Set<string>(options.discoveredIds);
-  const obsolete = (await deps.store.list()).filter((id) => !known.has(id));
+  const withoutScenario = (await deps.store.list()).filter((id) => !known.has(id));
+
+  // A baseline whose scenario is gone is only acceptable if the change removes it too.
+  let obsolete = withoutScenario;
+  let removed: ScenarioId[] = [];
+  if (deps.proposed !== undefined) {
+    const stillProposed = new Set<string>(await deps.proposed.list());
+    obsolete = withoutScenario.filter((id) => stillProposed.has(id));
+    removed = withoutScenario.filter((id) => !stillProposed.has(id));
+  }
 
   return {
     startedAt: startedAt.toISOString(),
@@ -159,6 +209,8 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
     environment: deps.session.environment,
     scenarios,
     obsolete,
+    ...(deps.proposed !== undefined ? { removed } : {}),
+    ...(options.selection !== undefined ? { selection: options.selection } : {}),
     ...(warnings.size > 0 ? { warnings: [...warnings] } : {}),
   };
 }

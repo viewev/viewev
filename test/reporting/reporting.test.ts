@@ -48,11 +48,14 @@ describe('results file', () => {
       total: 2,
       passed: 1,
       regressions: 0,
+      changed: 0,
       missingBaselines: 1,
       errors: 0,
       obsolete: 1,
+      removed: 0,
     });
     expect(file.obsolete).toEqual(['old--one']);
+    expect(file.removed).toEqual([]);
     expect(file.warnings).toEqual(['careful']);
     expect(file.scenarios[0]).toMatchObject({ id: 'a--one', group: ['A'], tags: ['dev'] });
     expect(file.scenarios[1]).toMatchObject({ id: 'b--two', clipped: true });

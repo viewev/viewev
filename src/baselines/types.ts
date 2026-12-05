@@ -21,13 +21,17 @@ export interface StoredBaseline {
   readonly metadata: BaselineMetadata;
 }
 
+/** Operations needed to compare against approved baselines. */
+export interface BaselineReader {
+  read(id: ScenarioId): Promise<StoredBaseline | undefined>;
+  list(): Promise<readonly ScenarioId[]>;
+}
+
 /**
  * Baselines live in one directory per environment key (see environmentKey), because
  * Chromium text rendering differs between operating systems.
  */
-export interface BaselineStore {
-  read(id: ScenarioId): Promise<StoredBaseline | undefined>;
+export interface BaselineStore extends BaselineReader {
   write(id: ScenarioId, baseline: StoredBaseline): Promise<void>;
-  list(): Promise<readonly ScenarioId[]>;
   remove(id: ScenarioId): Promise<void>;
 }

@@ -32,6 +32,30 @@ export type ScenarioOutcome =
       readonly actual: Size;
       readonly artifacts: ArtifactPaths;
     }
+  /*
+   * "changed" scenarios differ from the approved baselines, but match the baselines the change
+   * itself proposes. They are the visual changes a pull request asks reviewers to approve.
+   */
+  | {
+      readonly status: 'changed';
+      readonly change: 'added';
+      readonly artifacts: ArtifactPaths;
+    }
+  | {
+      readonly status: 'changed';
+      readonly change: 'modified';
+      readonly cause: 'pixels';
+      readonly stats: DiffStats;
+      readonly artifacts: ArtifactPaths;
+    }
+  | {
+      readonly status: 'changed';
+      readonly change: 'modified';
+      readonly cause: 'dimensions';
+      readonly expected: Size;
+      readonly actual: Size;
+      readonly artifacts: ArtifactPaths;
+    }
   | { readonly status: 'missing-baseline'; readonly artifacts: ArtifactPaths }
   | { readonly status: 'error'; readonly error: ScenarioError };
 
@@ -43,6 +67,21 @@ export interface ScenarioResult {
   readonly clipped?: boolean;
 }
 
+/** How the scenarios of a run were chosen, when impact analysis took part. */
+export interface SelectionInfo {
+  /** "all": every scenario runs (possibly as a fallback). "impact": only affected ones run. */
+  readonly mode: 'all' | 'impact';
+  /** Scenarios that passed the filters, before impact analysis. */
+  readonly total: number;
+  readonly selected: number;
+  readonly baseRef?: string;
+  readonly changedFileCount?: number;
+  /** Why every scenario runs, when it is a fallback or a decision of the analysis. */
+  readonly reason?: string;
+  /** For each selected scenario, why it was selected. */
+  readonly reasons?: Readonly<Record<string, readonly string[]>>;
+}
+
 export interface RunResult {
   readonly startedAt: string;
   readonly durationMs: number;
@@ -50,17 +89,24 @@ export interface RunResult {
   readonly scenarios: readonly ScenarioResult[];
   /** Baselines that exist on disk but no longer have a scenario. */
   readonly obsolete: readonly ScenarioId[];
+  /** Obsolete baselines that the change itself removes, so they do not fail the run. */
+  readonly removed?: readonly ScenarioId[];
   /** Problems that did not fail the run, for example baselines from another Chromium version. */
   readonly warnings?: readonly string[];
+  /** Present when the scenarios were chosen by impact analysis ("viewev test --changed"). */
+  readonly selection?: SelectionInfo;
 }
 
 export interface RunSummary {
   readonly total: number;
   readonly passed: number;
   readonly regressions: number;
+  /** Visual changes that the change proposes baselines for. They do not fail the run. */
+  readonly changed: number;
   readonly missingBaselines: number;
   readonly errors: number;
   readonly obsolete: number;
+  readonly removed: number;
 }
 
 export interface ExitPolicy {
@@ -70,6 +116,7 @@ export interface ExitPolicy {
 export function summarize(result: RunResult): RunSummary {
   let passed = 0;
   let regressions = 0;
+  let changed = 0;
   let missingBaselines = 0;
   let errors = 0;
 
@@ -80,6 +127,9 @@ export function summarize(result: RunResult): RunSummary {
         break;
       case 'regression':
         regressions += 1;
+        break;
+      case 'changed':
+        changed += 1;
         break;
       case 'missing-baseline':
         missingBaselines += 1;
@@ -94,15 +144,20 @@ export function summarize(result: RunResult): RunSummary {
     total: result.scenarios.length,
     passed,
     regressions,
+    changed,
     missingBaselines,
     errors,
     obsolete: result.obsolete.length,
+    removed: result.removed?.length ?? 0,
   };
 }
 
 /**
  * Execution errors win over visual failures: an incomplete run cannot be trusted to have
  * found every regression, so it is surfaced as the more serious condition.
+ *
+ * "changed" scenarios never fail the run. They are approved by reviewing and merging the
+ * baseline changes in the pull request, not by this process.
  */
 export function exitCodeFor(summary: RunSummary, policy: ExitPolicy): ExitCode {
   if (summary.errors > 0) return ExitCode.ExecutionError;

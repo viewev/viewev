@@ -1,0 +1,114 @@
+import type { ScenarioOutcome } from '../core/result.js';
+import type { ResultsFile } from '../reporting/results-json.js';
+
+/** Longest list printed per section; the report has the rest. */
+const LIST_LIMIT = 40;
+
+/** Keeps free text from breaking the markdown structure of a job summary. */
+export function escapeMarkdown(text: string): string {
+  return text.replace(/\r?\n/g, ' ').replace(/[\\`*_{}[\]<>|]/g, (char) => `\\${char}`);
+}
+
+function percent(ratio: number): string {
+  const value = ratio * 100;
+  return value > 0 && value < 0.01 ? '<0.01%' : `${value.toFixed(2)}%`;
+}
+
+function describe(outcome: ScenarioOutcome): string {
+  switch (outcome.status) {
+    case 'passed':
+      return 'passed';
+    case 'regression':
+      return outcome.cause === 'dimensions'
+        ? `size changed ${outcome.expected.width}x${outcome.expected.height} \u2192 ${outcome.actual.width}x${outcome.actual.height}`
+        : `${percent(outcome.stats.diffRatio)} different`;
+    case 'changed':
+      if (outcome.change === 'added') return 'new baseline';
+      return outcome.cause === 'dimensions'
+        ? `size ${outcome.expected.width}x${outcome.expected.height} \u2192 ${outcome.actual.width}x${outcome.actual.height}`
+        : `${percent(outcome.stats.diffRatio)} different from the approved baseline`;
+    case 'missing-baseline':
+      return 'no approved baseline';
+    case 'error':
+      return `[${outcome.error.phase}] ${escapeMarkdown(outcome.error.message)}`;
+  }
+}
+
+function section(title: string, items: readonly string[]): string[] {
+  if (items.length === 0) return [];
+  const shown = items.slice(0, LIST_LIMIT).map((item) => `- ${item}`);
+  const rest = items.length - shown.length;
+  return [
+    '',
+    `### ${title} (${items.length})`,
+    '',
+    ...shown,
+    ...(rest > 0 ? [`- \u2026and ${rest} more, see the report`] : []),
+  ];
+}
+
+function selectionLines(file: ResultsFile): string[] {
+  const { selection } = file;
+  if (selection === undefined) return [];
+  if (selection.mode === 'all') {
+    return ['', `> Impact analysis: every scenario ran. ${escapeMarkdown(selection.reason ?? '')}`];
+  }
+  return [
+    '',
+    `> **Selective run:** ${selection.selected} of ${selection.total} scenarios were selected for ` +
+      `the changes since \`${selection.baseRef ?? 'the base'}\`. Scenarios that were not selected ` +
+      'were not tested, so this is not full visual coverage.',
+  ];
+}
+
+/** Markdown for the GitHub Actions job summary. Pure; the CLI decides where it is written. */
+export function renderGithubSummary(file: ResultsFile): string {
+  const { summary } = file;
+  const failed =
+    summary.errors > 0 ||
+    summary.regressions > 0 ||
+    summary.missingBaselines > 0 ||
+    summary.obsolete > 0;
+
+  const headline = failed
+    ? '\u274c **Visual tests failed**'
+    : summary.changed > 0 || summary.removed > 0
+      ? '\ud83d\udd35 **Visual changes need review**'
+      : '\u2705 **No visual changes**';
+
+  const byStatus = (status: ScenarioOutcome['status']): string[] =>
+    file.scenarios
+      .filter((scenario) => scenario.outcome.status === status)
+      .map((scenario) => `\`${scenario.id}\` \u2014 ${describe(scenario.outcome)}`);
+
+  const lines = [
+    '## Viewev visual tests',
+    '',
+    headline,
+    '',
+    '| Passed | Regressions | Changed by this PR | No baseline | Errors | Obsolete |',
+    '| ---: | ---: | ---: | ---: | ---: | ---: |',
+    `| ${summary.passed} | ${summary.regressions} | ${summary.changed} | ${summary.missingBaselines} | ${summary.errors} | ${summary.obsolete} |`,
+    ...selectionLines(file),
+    ...section('Errors', byStatus('error')),
+    ...section('Regressions', byStatus('regression')),
+    ...section('Changed by this PR (needs review of the baseline images)', byStatus('changed')),
+    ...section('Missing baselines', byStatus('missing-baseline')),
+    ...section(
+      'Obsolete baselines',
+      file.obsolete.map((id) => `\`${id}\``),
+    ),
+    ...section(
+      'Baselines removed by this PR',
+      (file.removed ?? []).map((id) => `\`${id}\``),
+    ),
+    ...section(
+      'Warnings',
+      file.warnings.map((warning) => escapeMarkdown(warning)),
+    ),
+    '',
+    'Open the report artifact for expected, actual and difference images.',
+    '',
+  ];
+  return lines.join('\n');
+}

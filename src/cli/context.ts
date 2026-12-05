@@ -8,6 +8,8 @@ export interface CliIO {
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
   readonly cwd: string;
+  /** Environment variables, used to detect CI. Optional so tests need not provide it. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
 }
 
 /** What every command needs from the surrounding program. */
@@ -29,9 +31,10 @@ export function loadConfigFor(context: CommandContext): Promise<LoadedConfig> {
 
 /** Opens the configured scenario source. The caller must close it. */
 export function openConfiguredStorybook(loaded: LoadedConfig): Promise<StorybookSource> {
-  const { provider, viewport } = loaded.config;
+  const { provider, viewport, variants } = loaded.config;
   return openStorybook({
     viewport,
+    variants,
     ...(provider.url !== undefined ? { url: provider.url } : {}),
     ...(loaded.paths.storybookStaticDir !== undefined
       ? { staticDir: loaded.paths.storybookStaticDir }

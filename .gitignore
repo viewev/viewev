@@ -8,3 +8,6 @@ coverage
 # Viewev run output (baselines under .viewev/baselines ARE committed)
 .viewev/report
 .viewev/results
+
+# Local experiments against real projects
+.spike

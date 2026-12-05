@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { scenarioIdSchema } from '../scenarios/schema.js';
-import type { VisualScenario } from '../scenarios/model.js';
+import type { ScenarioId, VisualScenario } from '../scenarios/model.js';
 import type { EnvironmentInfo } from '../shared/environment.js';
 import { ExitCode, ViewevError } from '../shared/errors.js';
 import { readPngSize } from '../shared/png.js';
-import type { BaselineMetadata } from './types.js';
+import type { BaselineMetadata, StoredBaseline } from './types.js';
 
 const positiveInt = z.number().int().positive();
 const sizeSchema = z.object({ width: positiveInt, height: positiveInt }).strict();
@@ -90,4 +90,29 @@ export function parseMetadata(text: string, source: string): BaselineMetadata {
     );
   }
   return parsed.data;
+}
+
+/** Validates the image and sidecar pair regardless of whether they came from disk or Git. */
+export function parseStoredBaseline(
+  id: ScenarioId,
+  png: Uint8Array,
+  metadataText: string,
+  imageSource: string,
+  metadataSource: string,
+): StoredBaseline {
+  const metadata = parseMetadata(metadataText, metadataSource);
+  if (metadata.scenarioId !== id) {
+    throw new ViewevError(
+      `Baseline metadata ${metadataSource} belongs to "${metadata.scenarioId}", not "${id}".`,
+      ExitCode.ExecutionError,
+    );
+  }
+  if (sha256Hex(png) !== metadata.sha256) {
+    throw new ViewevError(
+      `Baseline image ${imageSource} does not match the checksum in its metadata. ` +
+        'It was modified or corrupted; update the baseline to replace it.',
+      ExitCode.ExecutionError,
+    );
+  }
+  return { png, metadata };
 }

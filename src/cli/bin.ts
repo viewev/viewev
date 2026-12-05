@@ -9,4 +9,5 @@ process.exitCode = await run(process.argv.slice(2), {
     process.stderr.write(text);
   },
   cwd: process.cwd(),
+  env: process.env,
 });

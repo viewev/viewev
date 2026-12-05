@@ -49,6 +49,8 @@ const comparisonSchema = z
 const baselinesSchema = z
   .object({
     dir: z.string().min(1).default('.viewev/baselines'),
+    /** Approved baselines to compare with when no CLI or CI target ref is provided. */
+    baseRef: z.string().min(1).optional(),
     failOnObsolete: z.boolean().default(true),
     strictEnvironment: z.boolean().default(false),
   })
@@ -61,6 +63,65 @@ const reportSchema = z
   })
   .strict()
   .default({});
+
+const variantSchema = z
+  .object({
+    /** Becomes part of the scenario id after "@", so it must be file-name safe. */
+    name: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'must use lowercase letters, digits and "-"'),
+    /**
+     * Storybook globals to set for this variant, for example { 'backgrounds.value': 'g100' }.
+     * Written into the story URL as `globals=key:value;key:value`.
+     */
+    globals: z
+      .record(
+        z
+          .string()
+          .regex(/^[A-Za-z0-9_.]+$/, 'global names may only use letters, digits, "." and "_"'),
+        z
+          .string()
+          .regex(
+            /^[A-Za-z0-9_.-]+$/,
+            'global values may only use letters, digits, ".", "_" and "-"',
+          ),
+      )
+      .optional(),
+    /** Overrides the default viewport for this variant. */
+    viewport: viewportSchema.optional(),
+  })
+  .strict()
+  .refine((variant) => variant.globals !== undefined || variant.viewport !== undefined, {
+    message: 'A variant needs "globals", "viewport", or both.',
+  });
+
+const variantsSchema = z
+  .array(variantSchema)
+  .superRefine((variants, context) => {
+    const seen = new Set<string>();
+    variants.forEach((variant, index) => {
+      if (seen.has(variant.name)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [index, 'name'],
+          message: `Duplicate variant name "${variant.name}".`,
+        });
+      }
+      seen.add(variant.name);
+    });
+  })
+  .default([]);
+
+const impactSchema = z
+  .object({
+    /**
+     * A module (relative to the config file) whose default export maps changed files to
+     * scenarios. Viewev has no knowledge of how a repository relates files to UI.
+     */
+    module: z.string().min(1),
+    /** The branch or commit the change is compared with. */
+    baseRef: z.string().min(1).default('origin/main'),
+  })
+  .strict()
+  .optional();
 
 export const configSchema = z
   .object({
@@ -75,6 +136,13 @@ export const configSchema = z
     baselines: baselinesSchema,
     report: reportSchema,
     concurrency: z.number().int().min(1).max(32).default(4),
+    /**
+     * Every story is captured once per variant, with ids like "button--primary@g100".
+     * Without variants, every story is captured once, with the default viewport.
+     */
+    variants: variantsSchema,
+    /** Optional: lets "viewev test --changed" run only the scenarios a change affects. */
+    impact: impactSchema,
   })
   .strict();
 

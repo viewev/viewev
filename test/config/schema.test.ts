@@ -30,6 +30,15 @@ describe('config schema', () => {
     expect(config.provider.staticDir).toBe('storybook-static');
   });
 
+  it('accepts a default Git ref for approved baselines', () => {
+    const config = parseConfig({
+      ...minimal,
+      baselines: { baseRef: 'origin/release' },
+    });
+
+    expect(config.baselines.baseRef).toBe('origin/release');
+  });
+
   it('requires exactly one of url and staticDir', () => {
     expect(() => parseConfig({ provider: { type: 'storybook' } })).toThrow(/exactly one of/);
     expect(() =>

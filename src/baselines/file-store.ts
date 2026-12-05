@@ -3,7 +3,7 @@ import path from 'node:path';
 import { isValidScenarioId } from '../scenarios/model.js';
 import type { ScenarioId } from '../scenarios/model.js';
 import { ExitCode, ViewevError } from '../shared/errors.js';
-import { parseMetadata, serializeMetadata, sha256Hex } from './metadata.js';
+import { parseStoredBaseline, serializeMetadata } from './metadata.js';
 import type { BaselineStore, StoredBaseline } from './types.js';
 
 export interface FileBaselineStoreOptions {
@@ -63,21 +63,13 @@ export function createFileBaselineStore(options: FileBaselineStoreOptions): Base
         );
       }
 
-      const metadata = parseMetadata(metadataText.toString('utf8'), metadataPath(id));
-      if (metadata.scenarioId !== id) {
-        throw new ViewevError(
-          `Baseline metadata ${metadataPath(id)} belongs to "${metadata.scenarioId}", not "${id}".`,
-          ExitCode.ExecutionError,
-        );
-      }
-      if (sha256Hex(png) !== metadata.sha256) {
-        throw new ViewevError(
-          `Baseline image ${imagePath(id)} does not match the checksum in its metadata. ` +
-            'It was modified or corrupted; update the baseline to replace it.',
-          ExitCode.ExecutionError,
-        );
-      }
-      return { png, metadata };
+      return parseStoredBaseline(
+        id,
+        png,
+        metadataText.toString('utf8'),
+        imagePath(id),
+        metadataPath(id),
+      );
     },
 
     async write(id, baseline): Promise<void> {
