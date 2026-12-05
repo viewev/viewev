@@ -87,7 +87,7 @@ describe('pull request flow (real Chromium)', () => {
     expect(stdout).not.toContain('FAIL');
 
     const html = await readFile(path.join(workDir, '.viewev', 'report', 'index.html'), 'utf8');
-    expect(html).toContain('Changed in this PR (2)');
+    expect(html).toContain('Changed in this PR 2');
 
     const summary = await readFile(summaryFile, 'utf8');
     expect(summary).toContain('Viewev visual tests');

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -87,5 +87,44 @@ describe('viewev report', () => {
 
     await writeFile(path.join(reportDir(), 'results.json'), '{ nope');
     expect((await viewev('report')).stderr).toContain('not valid JSON');
+  });
+
+  it('re-renders a downloaded report into a publish directory without loading project config', async () => {
+    const input = path.join(dir, 'downloaded-report');
+    const output = path.join(dir, 'pages', 'pr', '18');
+    await writeReport(input, {
+      startedAt: '2026-12-05T10:00:00.000Z',
+      durationMs: 1,
+      scenarios: [
+        {
+          scenario: scenarioFor('a--one'),
+          outcome: {
+            status: 'missing-baseline',
+            artifacts: { actual: 'artifacts/a--one.actual.png' },
+          },
+          durationMs: 1,
+        },
+      ],
+      obsolete: [],
+    });
+    const image = path.join(input, 'artifacts', 'a--one.actual.png');
+    await mkdir(path.dirname(image), { recursive: true });
+    await writeFile(image, new Uint8Array([1, 2, 3]));
+
+    const { code, stdout } = await viewev('report', '--from', input, '--to', output);
+
+    expect(code).toBe(ExitCode.Ok);
+    expect(stdout).toContain('Report written to');
+    expect(await readFile(path.join(output, 'index.html'), 'utf8')).toContain('a--one');
+    expect(
+      new Uint8Array(await readFile(path.join(output, 'artifacts', 'a--one.actual.png'))),
+    ).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it('requires both source and destination for a relocated report', async () => {
+    const { code, stderr } = await viewev('report', '--from', 'somewhere');
+
+    expect(code).toBe(ExitCode.ConfigError);
+    expect(stderr).toContain('Use both --from and --to');
   });
 });

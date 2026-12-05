@@ -238,34 +238,94 @@ async function resolveImport(
   }
 }
 
-async function scenarioFiles(
-  scenario: VisualScenario,
-  side: StorybookImpactSide,
-): Promise<{ readonly files: ReadonlySet<string>; readonly complete: boolean }> {
-  const source = scenario.origin.source;
-  if (source === undefined) return { files: new Set(), complete: false };
+/** What one source file contributes to a dependency graph. Computed once per file and side. */
+interface FileInfo {
+  readonly readable: boolean;
+  /** True when the file loads modules in ways static analysis cannot follow. */
+  readonly dynamic: boolean;
+  readonly resolutions: ReadonlyArray<{ readonly file?: string; readonly unresolved: boolean }>;
+}
 
+interface Graph {
+  readonly files: ReadonlySet<string>;
+  readonly complete: boolean;
+}
+
+/**
+ * Everything needed to trace one side (one checkout) of a comparison. Parsed files and graphs
+ * are cached, because many scenarios share a story file (every story in it, every variant) and
+ * most of their imports.
+ */
+interface SideContext {
+  readonly repoRoot: string;
+  readonly storyRoot: string;
+  readonly aliases: TsPaths | undefined;
+  /** Storybook preview files: they wrap every story, so every story depends on them. */
+  readonly previews: readonly string[];
+  readonly files: Map<string, Promise<FileInfo>>;
+  readonly graphs: Map<string, Promise<Graph>>;
+}
+
+async function createSideContext(side: StorybookImpactSide): Promise<SideContext> {
   const [repoRoot, storyRoot] = await Promise.all([
     realpath(side.repoRoot),
     realpath(side.storyRoot),
   ]);
-  const sourceCandidates = [path.resolve(storyRoot, source), path.resolve(repoRoot, source)];
-  let entry: string | undefined;
-  for (const candidate of sourceCandidates) {
-    entry = await existingFile(candidate);
-    if (entry !== undefined) break;
-  }
-  if (entry === undefined || !isInside(repoRoot, entry))
-    return { files: new Set(), complete: false };
-
   const aliases = await tsPaths(repoRoot, storyRoot);
-  const queue = [entry];
+  const previews: string[] = [];
   for (const root of new Set([storyRoot, repoRoot])) {
     for (const extension of ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']) {
       const preview = await existingFile(path.join(root, '.storybook', `preview${extension}`));
-      if (preview !== undefined && isInside(repoRoot, preview)) queue.push(preview);
+      if (preview !== undefined && isInside(repoRoot, preview)) previews.push(preview);
     }
   }
+  return { repoRoot, storyRoot, aliases, previews, files: new Map(), graphs: new Map() };
+}
+
+async function computeFileInfo(context: SideContext, file: string): Promise<FileInfo> {
+  let contents: string;
+  try {
+    contents = await readFile(file, 'utf8');
+  } catch {
+    return { readable: false, dynamic: false, resolutions: [] };
+  }
+
+  const dynamic =
+    /\bimport\.meta\.glob\s*\(/.test(contents) ||
+    /\bimport\s*\(\s*(?!['"])/.test(contents) ||
+    /\brequire\s*\(\s*(?!['"])/.test(contents);
+
+  const resolutions: Array<{ file?: string; unresolved: boolean }> = [];
+  for (const specifier of sourceSpecifiers(contents, path.extname(file))) {
+    if (/^(?:data:|https?:|#)/i.test(specifier)) continue;
+    resolutions.push(await resolveImport(specifier, file, context.repoRoot, context.aliases));
+  }
+  return { readable: true, dynamic, resolutions };
+}
+
+function fileInfo(context: SideContext, file: string): Promise<FileInfo> {
+  let info = context.files.get(file);
+  if (info === undefined) {
+    info = computeFileInfo(context, file);
+    context.files.set(file, info);
+  }
+  return info;
+}
+
+async function buildGraph(context: SideContext, source: string): Promise<Graph> {
+  let entry: string | undefined;
+  for (const candidate of [
+    path.resolve(context.storyRoot, source),
+    path.resolve(context.repoRoot, source),
+  ]) {
+    entry = await existingFile(candidate);
+    if (entry !== undefined) break;
+  }
+  if (entry === undefined || !isInside(context.repoRoot, entry)) {
+    return { files: new Set(), complete: false };
+  }
+
+  const queue = [entry, ...context.previews];
   const visited = new Set<string>();
   const files = new Set<string>();
   let complete = true;
@@ -274,27 +334,16 @@ async function scenarioFiles(
     const file = queue.pop();
     if (file === undefined || visited.has(file)) continue;
     visited.add(file);
-    if (!isInside(repoRoot, file)) continue;
-    files.add(slash(path.relative(repoRoot, file)));
+    if (!isInside(context.repoRoot, file)) continue;
+    files.add(slash(path.relative(context.repoRoot, file)));
 
-    let contents: string;
-    try {
-      contents = await readFile(file, 'utf8');
-    } catch {
+    const info = await fileInfo(context, file);
+    if (!info.readable) {
       complete = false;
       continue;
     }
-    const extension = path.extname(file);
-    if (
-      /\bimport\.meta\.glob\s*\(/.test(contents) ||
-      /\bimport\s*\(\s*(?!['"])/.test(contents) ||
-      /\brequire\s*\(\s*(?!['"])/.test(contents)
-    ) {
-      complete = false;
-    }
-    for (const specifier of sourceSpecifiers(contents, extension)) {
-      if (/^(?:data:|https?:|#)/i.test(specifier)) continue;
-      const resolution = await resolveImport(specifier, file, repoRoot, aliases);
+    if (info.dynamic) complete = false;
+    for (const resolution of info.resolutions) {
       if (resolution.unresolved) {
         complete = false;
       } else if (resolution.file !== undefined) {
@@ -304,6 +353,18 @@ async function scenarioFiles(
   }
 
   return { files, complete };
+}
+
+/** One graph per story source file and side, shared by all stories and variants in that file. */
+function graphFor(context: SideContext, scenario: VisualScenario): Promise<Graph> {
+  const source = scenario.origin.source;
+  if (source === undefined) return Promise.resolve({ files: new Set(), complete: false });
+  let graph = context.graphs.get(source);
+  if (graph === undefined) {
+    graph = buildGraph(context, source);
+    context.graphs.set(source, graph);
+  }
+  return graph;
 }
 
 /**
@@ -323,9 +384,21 @@ export async function selectStorybookImpact(input: {
   const pairs: ScenarioSide[] = input.sides.flatMap((side) =>
     side.scenarios.map((scenario) => ({ scenario, side })),
   );
+
+  // A side is prepared the first time one of its scenarios needs it.
+  const contexts = new Map<StorybookImpactSide, Promise<SideContext>>();
+  const contextOf = (side: StorybookImpactSide): Promise<SideContext> => {
+    let context = contexts.get(side);
+    if (context === undefined) {
+      context = createSideContext(side);
+      contexts.set(side, context);
+    }
+    return context;
+  };
+
   const filesById = new Map<string, Set<string>>();
   for (const { scenario, side } of pairs) {
-    const graph = await scenarioFiles(scenario, side);
+    const graph = await graphFor(await contextOf(side), scenario);
     if (!graph.complete) {
       return {
         mode: 'all',
@@ -354,9 +427,13 @@ export async function selectStorybookImpact(input: {
     return !matched.has(file) && SOURCE_FILE.test(file);
   });
   if (unknown !== undefined) {
+    const basename = path.posix.basename(unknown);
+    const global = GLOBAL_FILES.has(basename) || unknown.split('/').includes('.storybook');
     return {
       mode: 'all',
-      reason: `Changed file "${unknown}" could not be mapped to a Storybook scenario.`,
+      reason: global
+        ? `Changed global dependency or Storybook configuration file "${unknown}"; every scenario was selected to preserve coverage.`
+        : `Changed file "${unknown}" could not be mapped to a Storybook scenario.`,
     };
   }
   return { mode: 'subset', scenarios: selected };

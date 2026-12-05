@@ -69,9 +69,9 @@ describe('changed scenarios in the HTML report', () => {
   const html = renderReportHtml(toResultsFile(changedRun));
 
   it('shows them as their own status, with approved and new images', () => {
-    expect(html).toContain('Changed in this PR (2)');
+    expect(html).toContain('Changed in this PR 2');
     expect(html).toContain('data-status="changed"');
-    expect(html).toContain('this change proposes a matching one');
+    expect(html).toContain('Baseline update proposed');
     expect(html).toContain('src="artifacts/x.expected.png"');
     expect(html).toContain('new baseline proposed by this change');
   });

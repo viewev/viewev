@@ -10,6 +10,11 @@ import cannot be resolved, the project uses a dynamic import pattern that cannot
 a changed source/configuration file cannot be mapped. This protects coverage when Viewev cannot
 make a confident selection. `--filter` and `include`/`exclude` still apply after impact selection.
 
+Package manifests, lockfiles, and Storybook or bundler configuration are treated as global inputs,
+so changing one selects every scenario. For example, adding Viewev to `package.json` and `yarn.lock`
+can make the initial setup PR run the full catalog. Component and story source changes are mapped
+through imports and can select a smaller set on later PRs.
+
 For provider-specific logic, a project can still supply an analyzer module. `viewev test --changed`
 uses this extension for non-reference runs:
 

@@ -22,7 +22,7 @@ import { toResultsFile } from '../../reporting/results-json.js';
 import { ConfigError, ExitCode, ViewevError } from '../../shared/errors.js';
 import type { VisualScenario } from '../../scenarios/model.js';
 import type { CommandContext } from '../context.js';
-import { baselineRefFor } from '../baseline-ref.js';
+import { baselineRefFor, pullRequestTargetRef } from '../baseline-ref.js';
 import { formatScenarioResult, formatTestSummary } from '../format.js';
 import { requireSelection, withDiscovery, withSession } from '../session.js';
 import { openReference } from '../../reference/open.js';
@@ -93,7 +93,8 @@ export function registerTestCommand(program: Command, context: CommandContext): 
         const approvedDir = options.baselineDir
           ? path.resolve(io.cwd, options.baselineDir)
           : paths.baselines;
-        const githubBaseRef = io.env?.['GITHUB_BASE_REF'];
+        // GitHub sets GITHUB_BASE_REF to an empty string outside pull requests.
+        const githubBaseRef = pullRequestTargetRef(io.env);
         const referenceRef =
           options.compareRef ??
           (options.baselineDir === undefined && options.baseRef === undefined
@@ -101,7 +102,8 @@ export function registerTestCommand(program: Command, context: CommandContext): 
             : undefined);
         if (
           githubBaseRef !== undefined &&
-          referenceRef === undefined &&
+          config.reference === undefined &&
+          options.compareRef === undefined &&
           options.baselineDir === undefined &&
           options.baseRef === undefined
         ) {

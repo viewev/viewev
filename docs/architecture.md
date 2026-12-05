@@ -131,6 +131,11 @@ CI security: tests run on `pull_request` with read-only permissions and no secre
 branch build runs in that same untrusted job, so it must not require secrets. `pull_request_target`
 is never combined with a checkout of PR code.
 
+Optional GitHub Pages hosting stays in the consuming repository's workflow. Viewev emits a portable
+static report; a trusted post-run job can validate `results.json`, rerender it, publish it under the
+PR number, and remove that directory when the PR closes. The core CLI does not receive a GitHub
+token or deploy reports itself.
+
 ## Variants
 
 A variant is another way of rendering every story, such as a theme or a narrow viewport. The

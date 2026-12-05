@@ -110,7 +110,7 @@ describe('baseline workflow (real Chromium)', () => {
     const html = await readFile(path.join(workDir, '.viewev', 'report', 'index.html'), 'utf8');
     expect(html).toContain('fixture-box--default');
     expect(html).toContain('src="artifacts/fixture-box--default.diff.png"');
-    expect(html).toContain('Regression (2)');
+    expect(html).toContain('Regression 2');
 
     // Running the test again must not have changed what is approved.
     expect((await viewev('test')).code).toBe(ExitCode.VisualFailure);

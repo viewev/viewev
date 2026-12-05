@@ -4,7 +4,12 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { RunResult } from '../../src/core/result.js';
 import { createArtifactWriter, prepareReportDir } from '../../src/reporting/artifacts.js';
-import { toResultsFile, writeResultsFile } from '../../src/reporting/results-json.js';
+import {
+  parseResultsFile,
+  toResultsFile,
+  writeResultsFile,
+} from '../../src/reporting/results-json.js';
+import { copyReportArtifacts } from '../../src/reporting/report.js';
 import type { ScenarioId } from '../../src/scenarios/model.js';
 import { scenarioFor, testEnvironment } from '../helpers/fakes.js';
 
@@ -68,6 +73,39 @@ describe('results file', () => {
 
     expect(path.basename(file)).toBe('results.json');
     expect(JSON.parse(await readFile(file, 'utf8')).summary.total).toBe(2);
+  });
+
+  it('validates report data and rejects image paths that can leave the artifact directory', () => {
+    const file = toResultsFile(result);
+    expect(parseResultsFile(file)).toEqual(file);
+
+    const untrusted = structuredClone(file) as unknown as {
+      scenarios: Array<{ outcome: { artifacts?: { actual?: string } } }>;
+    };
+    const outcome = untrusted.scenarios[1]?.outcome;
+    if (outcome?.artifacts !== undefined) outcome.artifacts.actual = '../../index.html';
+
+    expect(parseResultsFile(untrusted)).toBeUndefined();
+  });
+
+  it('copies only the screenshots referenced by validated report results', async () => {
+    const sourceDir = path.join(dir, 'source');
+    const outputDir = path.join(dir, 'published', 'pr', '17');
+    const sourceImage = path.join(sourceDir, 'artifacts', 'b--two.actual.png');
+    await mkdir(path.dirname(sourceImage), { recursive: true });
+    await writeFile(sourceImage, new Uint8Array([1, 2, 3]));
+    await writeFile(path.join(sourceDir, 'artifacts', 'not-referenced.png'), 'do not copy');
+
+    await copyReportArtifacts(sourceDir, outputDir, toResultsFile(result));
+
+    expect(
+      new Uint8Array(await readFile(path.join(outputDir, 'artifacts', 'b--two.actual.png'))),
+    ).toEqual(new Uint8Array([1, 2, 3]));
+    await expect(
+      readFile(path.join(outputDir, 'artifacts', 'not-referenced.png')),
+    ).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
   });
 });
 

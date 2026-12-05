@@ -81,6 +81,47 @@ scenarios when source mapping is incomplete or a changed file cannot be mapped. 
 and GitHub job summary show the target ref, selected scenarios, regressions and
 expected/actual/diff images. New and removed stories are listed separately.
 
+## Host pull request reports on GitHub Pages
+
+Viewev can publish a static report for each open pull request and remove it after the pull request
+is merged or closed. Pages is configured in the consuming repository because each project owns its
+report URLs and retention lifecycle.
+
+1. Keep the visual test workflow on `pull_request` with read-only permissions. Upload
+   `.viewev/report` as the `viewev-report` artifact.
+2. Copy [the Pages workflow example](examples/github-pages.yml) into `.github/workflows/` in the
+   consuming repository. Change `workflows: [Visual tests]` to match the visual workflow's `name`.
+   It publishes reports to `pr/<number>/` and removes that directory on the closed event.
+3. Merge the Pages workflow to the default branch, then run a PR visual test once. The publisher
+   creates the `gh-pages` branch even before Pages hosting is enabled.
+4. In **Settings → Pages → Build and deployment**, choose **Deploy from a branch**, then select
+   `gh-pages` and `/ (root)`.
+5. Optionally define repository variables `VIEWEV_REPORT_REF` (a Viewev tag or commit to use as the
+   trusted report renderer) and `VIEWEV_PAGES_URL` (the Pages site URL, without a trailing slash).
+
+The publisher and cleanup jobs need `contents: write` for `GITHUB_TOKEN`. Repository or organization
+policy and branch protection must allow that token to update `gh-pages`.
+
+The publisher runs from the repository's default branch after the visual workflow completes. It
+does not check out pull request code. It reads the artifact's `results.json`, validates it, copies
+only referenced PNG files, and renders fresh HTML with the trusted Viewev CLI. The workflow uses
+`workflow_run` to gain narrowly scoped write access, so the Pages workflow must first be merged to
+the default branch before it can publish reports for later pull request runs. It also writes
+`.nojekyll` so GitHub serves the generated report files without processing PR supplied text as
+Liquid templates. The separate `pull_request_target` cleanup job uses only the numeric PR number and
+does not read PR code.
+The first PR that adds the publisher cannot trigger it; GitHub loads `workflow_run` handlers from
+the default branch, so use a later PR run to create the initial Pages branch.
+
+For a local or custom deployment pipeline, render an artifact into another directory with:
+
+```sh
+viewev report --from .viewev/report --to site/pr/123
+```
+
+The command validates the results file and copies only the screenshots referenced by it. Do not
+publish the uploaded `index.html` directly from an untrusted pull request artifact.
+
 To select a different target manually, pass `viewev test --compare-ref <ref>`. The ref must be
 available in the checkout. You can run a full capture with `--filter` patterns, but impact
 analysis otherwise selects the affected scenarios before screenshots are taken.

@@ -1,3 +1,4 @@
+import { Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { escapeHtml, renderReportHtml } from '../../src/reporting/html.js';
 import { toResultsFile } from '../../src/reporting/results-json.js';
@@ -76,7 +77,7 @@ describe('escapeHtml', () => {
 describe('renderReportHtml', () => {
   it('is a complete HTML document', () => {
     expect(html.startsWith('<!doctype html>')).toBe(true);
-    expect(html).toContain('<title>Viewev report</title>');
+    expect(html).toContain('<title>Viewev visual review</title>');
     expect(html.trim().endsWith('</html>')).toBe(true);
   });
 
@@ -86,24 +87,33 @@ describe('renderReportHtml', () => {
     expect(html).not.toMatch(/(src|href)="https?:/i);
   });
 
-  it('shows the counts per status as filters', () => {
-    expect(html).toContain('All (5)');
-    expect(html).toContain('Regression (2)');
-    expect(html).toContain('No baseline (1)');
-    expect(html).toContain('Error (1)');
-    expect(html).toContain('Passed (1)');
+  it('includes valid JavaScript for scenario navigation and comparison controls', () => {
+    const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+
+    expect(script).toBeDefined();
+    expect(() => new Script(script ?? '')).not.toThrow();
   });
 
-  it('shows expected, actual and difference images for a pixel regression', () => {
+  it('shows the counts per status as filters', () => {
+    expect(html).toContain('All 5');
+    expect(html).toContain('Regression 2');
+    expect(html).toContain('No baseline 1');
+    expect(html).toContain('Error 1');
+    expect(html).toContain('Passed 1');
+  });
+
+  it('shows large side-by-side expected and actual images with a difference view', () => {
     expect(html).toContain('src="artifacts/b--changed.expected.png"');
     expect(html).toContain('src="artifacts/b--changed.actual.png"');
     expect(html).toContain('src="artifacts/b--changed.diff.png"');
-    expect(html).toContain('1.20% different (12 of 1000 px)');
-    expect(html).toContain('class="blink"');
+    expect(html).toContain('Side by side');
+    expect(html).toContain('Difference');
+    expect(html).toContain('1.20% different · 12 pixels');
+    expect(html).toContain('class="compare-pair"');
   });
 
   it('shows what changed for a dimension regression, without a difference image', () => {
-    expect(html).toContain('size changed 10x10 → 10x14');
+    expect(html).toContain('Size changed from 10 × 10 to 10 × 14');
     expect(html).toContain('src="artifacts/c--resized.expected.png"');
     expect(html).not.toContain('c--resized.diff.png');
   });
@@ -119,8 +129,8 @@ describe('renderReportHtml', () => {
 
   it('shows metadata, clipping notes and variants', () => {
     expect(html).toContain('theme=g100');
-    expect(html).toContain('larger than the viewport');
-    expect(html).toContain('4x4');
+    expect(html).toContain('exceeds the viewport');
+    expect(html).toContain('4 × 4');
   });
 
   it('lists warnings, obsolete baselines and the environment', () => {
@@ -169,7 +179,34 @@ describe('renderReportHtml', () => {
         obsolete: [],
       }),
     );
-    expect(output).toContain('No scenarios were run.');
-    expect(output).toContain('All (0)');
+    expect(output).toContain('All 0');
+    expect(output).toContain('No scenarios were run');
+  });
+
+  it('does not use an unsafe report image path as an HTML URL', () => {
+    const unsafe: RunResult = {
+      ...run,
+      scenarios: [
+        {
+          scenario: scenarioFor('x--y'),
+          outcome: {
+            status: 'regression',
+            cause: 'pixels',
+            stats: { diffPixels: 1, totalPixels: 10, diffRatio: 0.1 },
+            artifacts: {
+              expected: 'javascript:alert(1)',
+              actual: 'artifacts/x--y.actual.png',
+            },
+          },
+          durationMs: 1,
+        },
+      ],
+      obsolete: [],
+      warnings: [],
+    };
+    const output = renderReportHtml(toResultsFile(unsafe));
+
+    expect(output).not.toContain('href="javascript:');
+    expect(output).not.toContain('src="javascript:');
   });
 });

@@ -111,6 +111,17 @@ describe('selectStorybookImpact', () => {
     });
   });
 
+  it('explains why global dependency changes select every story', async () => {
+    const side = await fixture();
+    const result = await selectStorybookImpact({ changedFiles: ['yarn.lock'], sides: [side] });
+
+    expect(result).toEqual({
+      mode: 'all',
+      reason:
+        'Changed global dependency or Storybook configuration file "yarn.lock"; every scenario was selected to preserve coverage.',
+    });
+  });
+
   it('falls back to every story when a story dependency graph is incomplete', async () => {
     const side = await fixture();
     await writeFile(

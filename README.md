@@ -61,8 +61,9 @@ When `reference` is configured, `viewev test` creates a disposable checkout of t
 runs its configured build commands, captures affected scenarios from that branch and compares
 them with the current UI. Reference images live in memory for that run and are never committed.
 Viewev writes a self-contained HTML report to
-`.viewev/report/index.html` (expected, actual and difference images, with a switch between
-expected and actual) plus `results.json`; both are ready to upload as CI artifacts. Exit codes:
+`.viewev/report/index.html` (a searchable scenario list with large side-by-side comparison, a
+difference view, and status filters) plus `results.json`; both are ready to upload as CI artifacts.
+Exit codes:
 `0` passed, `1` regressions or scenarios without a matching target-branch scenario, `2` execution
 errors, `3` configuration or usage errors.
 
@@ -108,6 +109,9 @@ export default defineConfig({
 ```
 
 Everything except `provider` has a default. Unknown keys are rejected, so typos are caught.
+
+For per-pull-request GitHub Pages reports with automatic cleanup after a PR closes, see
+[the GitHub Actions guide](docs/ci.md#host-pull-request-reports-on-github-pages).
 
 ### Variants
 
