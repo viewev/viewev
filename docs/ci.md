@@ -1,39 +1,37 @@
 # Running Viewev in GitHub Actions
 
-> These workflows are templates. They follow the design in
-> [architecture.md](architecture.md) but have not yet been run in a real repository, so expect to
-> adjust them when you first wire them up.
+Pull request runs compare the UI from the PR with a fresh build and capture from the target
+branch. They do not download or update approved image baselines. Viewev creates a temporary Git
+worktree for the target ref, runs the configured reference build commands there, and discards the
+captured reference images after the run.
 
-## How pull requests are judged
+## Configure the reference build
 
-- **Approved baselines** are read directly from the target branch's Git tree. GitHub Actions sets
-  `GITHUB_BASE_REF`, which Viewev detects automatically. Other CI systems can pass `--base-ref` or
-  set `baselines.baseRef` in the config.
-- **Proposed baselines** are the ones the pull request itself changes (`--proposed-dir`). A
-  scenario that differs from the approved baseline is reported as **changed** only if the new
-  screenshot matches the proposed baseline. Otherwise it is a **regression** and fails the run.
-- Nothing is approved by CI. A visual change is approved when a person reviews the baseline
-  images in the pull request and merges it. Protect the baseline directory with CODEOWNERS.
+`reference.build` contains commands that install and build the target branch's Storybook. They run
+in order from the target checkout root. Use the same Node version, package manager and build
+settings as the PR build.
 
-## Baselines must come from one environment
+For Yarn 4:
 
-Chromium renders text differently on macOS, Linux and Windows, so baselines are stored per
-platform (`linux-chromium`, `darwin-chromium`, `win32-chromium`) and only compared with the same
-platform. Commit only the **Linux** baselines, produced in CI, as the shared gate. Run CI in the
-Playwright container whose version matches the `playwright-core` version Viewev pins (shown by
-`viewev doctor`), so fonts and Chromium match from run to run.
-
-macOS and Windows developers can keep local baselines for their own checks, but should not
-commit them. Add this to `.gitignore`:
-
+```js
+// viewev.config.mjs
+export default {
+  provider: { type: 'storybook', staticDir: 'packages/react/storybook-static' },
+  reference: {
+    baseRef: 'origin/main',
+    build: [
+      { command: 'corepack', args: ['yarn', 'install', '--immutable'] },
+      { command: 'corepack', args: ['yarn', 'workspace', '@your-scope/react', 'storybook:build'] },
+    ],
+  },
+};
 ```
-.viewev/baselines/darwin-*
-.viewev/baselines/win32-*
-```
+
+For npm, use commands such as `{ command: 'npm', args: ['ci'] }` and
+`{ command: 'npm', args: ['run', 'build-storybook'] }`. The command names and arguments are
+project configuration; Viewev does not assume a package manager or workspace layout.
 
 ## Pull request workflow
-
-`.github/workflows/visual.yml`
 
 ```yaml
 name: Visual tests
@@ -41,172 +39,48 @@ name: Visual tests
 on: pull_request
 
 permissions:
-  contents: read # untrusted code runs here: no write access, no secrets
+  contents: read
 
 jobs:
   visual:
     runs-on: ubuntu-latest
-    # The tag must match the playwright-core version that Viewev pins.
     container: mcr.microsoft.com/playwright:v1.60.0-noble
     steps:
-      - uses: actions/checkout@v4 # the pull request and target branch history
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0 # Viewev reads approved baselines from the target branch's Git tree
+          fetch-depth: 0 # the target branch ref and merge base must be present
 
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
-      - run: npm run build-storybook # your command that writes the static Storybook
+          cache: yarn
 
-      - name: Visual tests
-        run: >
-          npx viewev test
-          --proposed-dir .viewev/baselines
+      # Install and build the pull request UI using the repository's normal commands.
+      - run: corepack yarn install --immutable
+      - run: corepack yarn workspace @your-scope/react storybook:build
 
-      - name: Propose baselines for any change
-        if: always()
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          npx viewev baseline update --all
-          npx viewev baseline prune --yes
-          git add -A .viewev/baselines
-          git diff --cached --name-status -- .viewev/baselines > proposal.txt
-          tar -cf proposal.tar $(git diff --cached --name-only --diff-filter=AM -- .viewev/baselines) 2>/dev/null || true
+      # GITHUB_BASE_REF selects the target branch automatically. Viewev builds that ref using
+      # reference.build, then captures only affected stories on both refs when it can map them.
+      - run: corepack yarn viewev test
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: viewev-report
           path: .viewev/report
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: viewev-proposal
-          path: |
-            proposal.txt
-            proposal.tar
 ```
 
-The job summary on the run page lists regressions, changed scenarios, missing baselines and
-errors (Viewev writes it to `GITHUB_STEP_SUMMARY` automatically). The full report is the
-`viewev-report` artifact.
+The PR capture runs with read-only permissions and no secrets. The target branch's build commands
+also run inside this job, so they must not need secrets. Use `pull_request`; do not combine
+`pull_request_target` with a checkout or build of PR code.
 
-For a Yarn project, add Viewev with `yarn add --dev viewev@beta`, install dependencies in CI with
-the lockfile-appropriate command (`yarn install --immutable` for modern Yarn or
-`yarn install --frozen-lockfile` for Yarn Classic), and invoke the CLI with `yarn viewev`.
+The built-in Storybook analyzer follows static JavaScript, TypeScript and stylesheet imports from
+each story. Other providers can define `impact.module`; in a fresh-reference run, that module
+receives the changed files, both scenario lists, and both repository roots. Viewev runs all
+scenarios when source mapping is incomplete or a changed file cannot be mapped. The HTML report
+and GitHub job summary show the target ref, selected scenarios, regressions and
+expected/actual/diff images. New and removed stories are listed separately.
 
-Pull requests from forks get a read-only token, so they can run the tests and upload artifacts
-but cannot receive baseline commits; a maintainer applies the proposal manually.
-
-## Proposing baselines automatically
-
-The job above runs the pull request's own code, so it must never hold write access. It only
-produces an artifact. A second workflow, running trusted code from the default branch, validates
-that artifact and commits it to the pull request branch. It only acts when a maintainer has
-added the `update-visual-baselines` label.
-
-`.github/workflows/visual-baselines.yml`
-
-```yaml
-name: Apply visual baseline proposal
-
-on:
-  workflow_run:
-    workflows: ['Visual tests']
-    types: [completed]
-
-permissions:
-  contents: write
-  pull-requests: read
-  actions: read
-
-jobs:
-  apply:
-    # Same-repository branches only; fork branches cannot be pushed to.
-    if: >
-      github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check for the label
-        id: label
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
-        run: |
-          labels=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json labels --jq '.labels[].name')
-          if echo "$labels" | grep -qx 'update-visual-baselines'; then echo "apply=true" >> "$GITHUB_OUTPUT"; fi
-
-      - uses: actions/checkout@v4
-        if: steps.label.outputs.apply == 'true'
-        with:
-          ref: ${{ github.event.workflow_run.head_branch }}
-
-      - uses: actions/download-artifact@v4
-        if: steps.label.outputs.apply == 'true'
-        with:
-          name: viewev-proposal
-          path: proposal
-          run-id: ${{ github.event.workflow_run.id }}
-          github-token: ${{ github.token }}
-
-      - name: Validate and apply
-        if: steps.label.outputs.apply == 'true'
-        run: |
-          set -euo pipefail
-          pattern='^\.viewev/baselines/linux-chromium/[a-z0-9][a-z0-9._@-]*\.(png|json)$'
-
-          # Never trust the artifact: check every path before extracting anything.
-          if [ -s proposal/proposal.tar ]; then
-            tar -tf proposal/proposal.tar | while read -r path; do
-              echo "$path" | grep -Eq "$pattern" || { echo "Unexpected path: $path"; exit 1; }
-            done
-            tar -xf proposal/proposal.tar
-          fi
-
-          # Deleted baselines are listed as "D<TAB>path" in proposal.txt.
-          awk -F'\t' '$1 == "D" { print $2 }' proposal/proposal.txt | while read -r path; do
-            echo "$path" | grep -Eq "$pattern" || { echo "Unexpected path: $path"; exit 1; }
-            rm -f -- "$path"
-          done
-
-      - name: Commit
-        if: steps.label.outputs.apply == 'true'
-        run: |
-          git config user.name "viewev[bot]"
-          git config user.email "viewev@users.noreply.github.com"
-          git add -A .viewev/baselines
-          git diff --cached --quiet || git commit -m "chore: update visual baselines"
-          git push
-```
-
-The push triggers the pull request workflow again. This time the proposed baselines match the
-screenshots, so the run reports the visual changes as **changed** instead of failing, and the
-reviewers see the old and new images in the pull request.
-
-Make sure the token that pushes is allowed to trigger workflows (a push made with the default
-`GITHUB_TOKEN` does not start new workflow runs; use a GitHub App token or a fine-grained
-personal access token if you want the check to refresh automatically).
-
-## Require review of baseline changes
-
-`.github/CODEOWNERS`
-
-```
-/.viewev/baselines/ @your-org/design-system-maintainers
-```
-
-Turn on "Require review from Code Owners" for the target branch. Then a visual change can only
-be merged after the owners approved the changed baseline images.
-
-## Generating Linux baselines locally
-
-On macOS or Windows you can produce the Linux baselines in the same container CI uses:
-
-```bash
-docker run --rm -v "$PWD":/work -w /work mcr.microsoft.com/playwright:v1.60.0-noble \
-  npx viewev baseline update --all
-```
+To select a different target manually, pass `viewev test --compare-ref <ref>`. The ref must be
+available in the checkout. You can run a full capture with `--filter` patterns, but impact
+analysis otherwise selects the affected scenarios before screenshots are taken.

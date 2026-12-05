@@ -10,7 +10,8 @@ the source of truth for those boundaries and for the decisions behind them.
 - Automation-independent: the core never sees Playwright types.
 - Local-first: no hosted service, database or account.
 - Deterministic: reproducible screenshots matter more than features.
-- Explicit baselines: a changed screenshot is never approved silently.
+- Fresh PR references: each pull request compares against a newly built capture of its target
+  branch; local image baselines remain an explicit optional workflow.
 - No speculative abstractions: an interface exists only where it protects a real boundary.
 
 ## Modules and dependency rules
@@ -22,6 +23,8 @@ src/
   core/             lifecycle orchestration and the result model (interfaces only)
   scenarios/        VisualScenario, ScenarioProvider, validation
   adapters/storybook/   index.json -> scenarios, built-in static server
+  impact/           changed-file analysis and Storybook dependency tracing
+  reference/        temporary Git worktrees, target-branch builds and cleanup
   browser/          ScreenshotCapturer interface and types
   browser/playwright/   the only code that imports Playwright
   comparison/       pure image comparison with Pixelmatch
@@ -53,14 +56,13 @@ A scenario is a UI state Viewev can capture. Providers resolve everything provid
 ## Test lifecycle
 
 1. Load and validate configuration.
-2. Discover scenarios through the configured provider, then validate them.
-3. Filter by include and exclude patterns (and, later, optional impact analysis).
-4. Open one capture session; run scenarios with bounded concurrency, each in a fresh context.
-5. For each scenario: capture, read the baseline, compare.
-6. Record the outcome (`passed`, `regression`, `missing-baseline`, `error`) and write artifacts.
-7. Compute obsolete baselines (a baseline with no scenario).
-8. Write `results.json` and the HTML report.
-9. Map the result to an exit code.
+2. Discover current-branch scenarios through the configured provider, then validate them.
+3. For a fresh-reference run, check out and build the target branch, then discover its scenarios.
+4. Compare Git changes with provider impact mapping before opening a capture session.
+5. Capture only selected scenarios on both branches, with bounded concurrency and fresh contexts.
+6. Compare corresponding screenshots and record regressions, new and removed scenarios, or errors.
+7. Write `results.json`, the HTML report and the CI job summary.
+8. Map the result to an exit code.
 
 Exit codes: `0` passed, `1` visual failures, `2` execution errors (take precedence over `1`
 because the run is incomplete), `3` configuration or usage error.
@@ -86,53 +88,47 @@ by explicit configuration, never by hiding large areas.
 - Defaults (`colorThreshold: 0.1`, `maxDiffPixels: 0`) are validated in Phase 2 by a
   repeated-capture determinism test.
 
-## Baselines
+## Baselines and target references
 
 ```
 .viewev/baselines/<environment-key>/<scenario-id>.png
 .viewev/baselines/<environment-key>/<scenario-id>.json   # sidecar metadata
 ```
 
-- The environment key is `<platform>-<browser>`, for example `linux-chromium`. Chromium renders
-  text differently on macOS, Linux and Windows, so a baseline is only compared with baselines of
-  the same key. Viewev runs on all three; which baselines a project commits is its choice. We
-  recommend committing only the Linux baselines produced in CI as the shared gate.
+- The environment key is `<platform>-<browser>`, for example `linux-chromium`. Optional local
+  baselines remain environment-specific. PR references and actual captures are taken in the same
+  run and environment, so CI does not need committed image files.
 - One sidecar per image avoids merge conflicts. It records the scenario id, environment (browser
   and automation versions, OS), viewport, device scale factor, screenshot size, a SHA-256 of the
   PNG and any variant. `schemaVersion` is the metadata format version; history is Git's job.
-- `viewev test` never writes baselines. `baseline create` writes only missing ones.
-  `baseline update` overwrites existing ones and requires a filter or `--all`. `baseline prune`
-  removes obsolete ones.
-- A test can read approved baselines directly from a Git ref. The file store remains the writer;
-  branch lookup is a read-only baseline source, outside comparison. The target ref must already
-  be available in the local Git object database.
+- `viewev test` never writes stored baselines. In PR mode, target-branch screenshots are held in
+  memory for the current run. Local `baseline create`, `baseline update` and `baseline prune`
+  remain available for projects that use image baselines.
+- When `reference` is configured, the CLI makes a disposable worktree at the target Git ref,
+  runs project-defined install/build commands there, and captures the target UI into a memory
+  store. The store is discarded after comparison. No baseline approval commit is part of PR flow.
+- Build commands are project configuration. Viewev does not choose a package manager or build
+  tool. The Storybook output is located using `provider.staticDir` inside the reference worktree.
 - Baselines are stored in plain Git. Git LFS is not used for now.
 
 ## Pull requests
 
-CI compares the screenshot from the PR code against the baselines from the target branch. In
-GitHub Actions, Viewev reads that branch from `GITHUB_BASE_REF`; other CI systems can pass
-`--base-ref` or configure `baselines.baseRef`. The target ref must be fetched before the command
-runs. Viewev never generates the approved baseline from the PR itself.
+When `reference` is configured, CI compares screenshots from the PR against fresh captures from
+the target branch. GitHub Actions provides `GITHUB_BASE_REF`; other CI systems can pass
+`--compare-ref` or configure `reference.baseRef`. The target ref must be fetched before Viewev runs.
 
-Intended visual changes travel as baseline changes in the PR (implemented; templates in
-[ci.md](ci.md)). Run `viewev test --proposed-dir <PR baselines>`; Viewev reads approved baselines
-from the target branch:
+Before taking screenshots, the Storybook impact analyzer traces JavaScript, TypeScript and style
+imports from each story. It selects stories whose dependency graph contains a changed file. If the
+story entry or a dependency cannot be resolved, or a changed file cannot be mapped, Viewev selects
+all scenarios. Other providers can supply `impact.module` to map their own source changes.
 
-1. A scenario that fails against the target-branch baseline is checked against the baseline the
-   PR proposes, if the PR changes one.
-2. If the actual screenshot matches the proposed baseline, the scenario gets a distinct status
-   ("changed in this PR, baseline updated") that is shown prominently in the report and in the
-   GitHub job summary, so reviewers always see which UI changes the PR causes.
-3. Approval is a reviewed and merged baseline change; CODEOWNERS on the baseline directory
-   ensures a human signs off.
-4. If the actual screenshot matches neither baseline, the scenario is a regression.
+Scenarios on both refs are captured and compared. New stories are shown as new because the target
+branch has no corresponding scenario. Removed stories are listed from the target branch inventory.
+Pixel and dimension differences fail the run and include expected, actual and diff images in the
+report.
 
-Obsolete baselines fail the run by default (`baselines.failOnObsolete`). Deleting a baseline in
-the PR is a proposed, reviewable change in the same way.
-
-CI security: tests run on `pull_request` with read-only permissions and no secrets. Baseline
-updates run in a separate workflow started by a maintainer, on trusted refs. `pull_request_target`
+CI security: tests run on `pull_request` with read-only permissions and no secrets. The target
+branch build runs in that same untrusted job, so it must not require secrets. `pull_request_target`
 is never combined with a checkout of PR code.
 
 ## Variants
@@ -140,8 +136,7 @@ is never combined with a checkout of PR code.
 A variant is another way of rendering every story, such as a theme or a narrow viewport. The
 config lists them; the Storybook adapter expands each story into one scenario per variant with
 ids like `button--primary@g100`, passing Storybook globals through the story URL. The core
-never knows what a variant means. Baseline sidecars record the variant, and without variants
-nothing changes.
+never knows what a variant means. Local baseline sidecars record the variant.
 
 ## Dependencies
 
@@ -161,20 +156,21 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
    (done).
 3. Comparison and baselines: Pixelmatch, baseline store, `test` and `baseline` commands (done).
 4. Reporting and CLI polish: static HTML report, `report` and `doctor` commands (done).
-5. CI and branch-aware baselines: GitHub Actions summary, PR baseline model, Git ref lookup and
-   optional impact analysis are implemented. The workflow templates still need validation in a
-   consumer repository. Carbon-specific integration is deferred; Storybook remains the generic
-   framework integration.
+5. CI and branch-aware image baselines: GitHub Actions summary, optional legacy image-baseline
+   mode and impact-analysis extension were implemented.
+6. Fresh target-branch comparison: disposable Git worktrees, project-defined reference builds,
+   in-memory reference captures and Storybook source-impact analysis are implemented. Consumer CI
+   validation remains. Carbon-specific config stays outside Viewev.
 
 ## Decision log
 
-| Decision           | Outcome                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------- |
-| PR approval model  | Intended changes are reviewed baseline changes in the PR; UI changes are always shown |
-| Platforms          | macOS, Linux and Windows; baselines keyed by environment                              |
-| Capture area       | Viewport only                                                                         |
-| Sharp              | Dropped from v1; `pngjs` instead                                                      |
-| Variants           | Implemented in the Storybook adapter and baseline metadata                            |
-| Obsolete baselines | Fail by default                                                                       |
-| Git LFS            | Not for now                                                                           |
-| Package manager    | npm                                                                                   |
+| Decision           | Outcome                                                                           |
+| ------------------ | --------------------------------------------------------------------------------- |
+| PR comparison      | Capture the target branch and PR branch in the same run; store no approved images |
+| Platforms          | macOS, Linux and Windows; baselines keyed by environment                          |
+| Capture area       | Viewport only                                                                     |
+| Sharp              | Dropped from v1; `pngjs` instead                                                  |
+| Variants           | Implemented in the Storybook adapter and baseline metadata                        |
+| Obsolete baselines | Fail by default                                                                   |
+| Git LFS            | Not for now                                                                       |
+| Package manager    | Viewev publishes as an npm package; consumer build commands are project-defined   |

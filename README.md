@@ -6,9 +6,9 @@
 
 **Visual evaluation for the web.** Open-source visual regression testing for web interfaces.
 
-Viewev captures screenshots of your UI, compares them against approved baselines, and shows you
-exactly what changed. It is product-agnostic, framework-agnostic and local-first: no hosted
-service, no database, no accounts.
+Viewev captures screenshots of your UI, compares a pull request with a fresh capture of its target
+branch, and shows you exactly what changed. It is product-agnostic, framework-agnostic and
+local-first: no hosted service, no database, no accounts.
 
 ## Install the beta
 
@@ -20,29 +20,34 @@ npm install --save-dev viewev@beta
 yarn add --dev viewev@beta
 ```
 
-Install Chromium once with `npx playwright-core install chromium` (npm) or
-`yarn playwright-core install chromium` (Yarn).
+Install Chromium once with `npx playwright install chromium` (npm) or
+`yarn exec playwright install chromium` (Yarn).
 
-> **Status: early development (Phase 5, CI and branch-aware baselines).** The GitHub Actions
-> templates in [docs/ci.md](docs/ci.md) have not been run in a real repository yet.
-> See [docs/architecture.md](docs/architecture.md) for the design and the phased plan.
+> **Status: early development (beta).** Pull request comparison can build and capture the target
+> branch on demand; see [docs/ci.md](docs/ci.md).
 
-## Planned workflow
+Version tags publish automatically to npm after the release checks pass. See
+[docs/publishing.md](docs/publishing.md) to configure npm trusted publishing and publish a beta.
+
+## Typical PR workflow
 
 ```bash
-viewev test               # compare against approved baselines, write a static HTML report
-viewev baseline create    # create missing baselines
-viewev baseline update    # explicitly approve changed screenshots
+viewev test               # compare with the configured target branch, write a static HTML report
+viewev test --compare-ref origin/release  # choose a target branch for this run
 viewev report             # re-render the last report
 ```
+
+Pull request checks use a fresh target-branch capture and do not require checked-in image
+baselines. The image-baseline commands below remain available as an optional legacy workflow.
 
 Available today:
 
 ```bash
 viewev config check                          # validate the config file
 viewev scenarios list [--filter <glob...>]   # list the scenarios that would be captured
-viewev test [--filter <glob...>] [-v]        # compare against baselines; writes .viewev/report/
-viewev test [--base-ref <ref>] [--proposed-dir <dir>]   # compare with a Git branch; see docs/ci.md
+viewev test [--filter <glob...>] [-v]        # compare against the configured target branch
+viewev test [--compare-ref <ref>]            # build and capture a Git ref as the reference
+viewev test --base-ref <ref>                 # legacy mode: read committed image baselines
 viewev test --baseline-dir <dir> --proposed-dir <dir>   # use an explicitly checked-out baseline directory
 viewev baseline create                       # create missing baselines only
 viewev baseline update --filter <glob...>    # approve changed screenshots (or --all)
@@ -52,25 +57,38 @@ viewev doctor                                # check Node.js, config, Chromium a
 viewev capture --out <dir>                   # capture screenshots only (debugging aid)
 ```
 
-`viewev test` never writes baselines. It writes a self-contained HTML report to
+When `reference` is configured, `viewev test` creates a disposable checkout of the target branch,
+runs its configured build commands, captures affected scenarios from that branch and compares
+them with the current UI. Reference images live in memory for that run and are never committed.
+Viewev writes a self-contained HTML report to
 `.viewev/report/index.html` (expected, actual and difference images, with a switch between
-expected and actual) plus `results.json`; both are ready to upload as CI artifacts. Exit codes: `0` passed, `1` regressions, missing or
-obsolete baselines, `2` execution errors, `3` configuration or usage errors.
+expected and actual) plus `results.json`; both are ready to upload as CI artifacts. Exit codes:
+`0` passed, `1` regressions or scenarios without a matching target-branch scenario, `2` execution
+errors, `3` configuration or usage errors.
 
-On GitHub Actions pull requests, `viewev test` reads approved baselines from the target branch
-automatically. In other environments, set `--base-ref <branch>` or `baselines.baseRef` in the
-config. The target ref must be present in the local Git checkout; GitHub Actions should use
-`actions/checkout` with `fetch-depth: 0`. `--baseline-dir` remains available when a CI system has
-already checked out the baseline directory separately.
+On GitHub Actions pull requests, Viewev uses `GITHUB_BASE_REF` automatically. The target ref must
+be available locally; use `actions/checkout` with `fetch-depth: 0`. Each project supplies commands
+to install and build its target-branch UI because Viewev does not assume a package manager or build
+system. The commands run in a disposable checkout.
 
 For example, to use `origin/main` outside GitHub pull request jobs:
 
 ```js
 export default defineConfig({
   provider: { type: 'storybook', staticDir: 'storybook-static' },
-  baselines: { baseRef: 'origin/main' },
+  reference: {
+    baseRef: 'origin/main',
+    build: [
+      { command: 'yarn', args: ['install', '--immutable'] },
+      { command: 'yarn', args: ['build-storybook'] },
+    ],
+  },
 });
 ```
+
+The `build` commands run from the target checkout root, in order. The Storybook output must be at
+the configured `provider.staticDir` path. Storybook impact analysis follows story imports through
+JavaScript, TypeScript and stylesheets; changes it cannot map confidently run all scenarios.
 
 `capture` needs Chromium. Install it once with `npx playwright-core install chromium`.
 With `provider.staticDir`, Viewev serves a built Storybook itself; with `provider.url`, it uses a
@@ -110,10 +128,9 @@ variants: [
 
 ## Platforms
 
-Viewev runs on macOS, Linux and Windows. Browsers render text differently on each operating
-system, so baselines are stored per environment (`linux-chromium`, `darwin-chromium`,
-`win32-chromium`) and only ever compared with baselines from the same environment. We recommend
-committing the Linux baselines produced in CI as the shared gate.
+Viewev runs on macOS, Linux and Windows. Fresh branch comparisons capture both refs in the same
+run and environment. Optional local image baselines are stored per environment (`linux-chromium`,
+`darwin-chromium`, `win32-chromium`).
 
 ## Development
 

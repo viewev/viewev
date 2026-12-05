@@ -105,18 +105,26 @@ export async function runDoctor(context: CommandContext): Promise<DoctorCheck[]>
     }),
   );
 
-  checks.push(
-    await attempt('Baselines', async () => {
-      const key = environmentKeyFor(currentPlatform(), config.config.browser.engine);
-      const count = (
-        await createFileBaselineStore({ dir: config.paths.baselines, environmentKey: key }).list()
-      ).length;
-      const where = path.relative(context.io.cwd, path.join(config.paths.baselines, key)) || '.';
-      return count === 0
-        ? { status: 'warn', detail: `none yet in ${where}; run "viewev baseline create"` }
-        : { status: 'ok', detail: `${count} in ${where}` };
-    }),
-  );
+  if (config.config.reference !== undefined) {
+    checks.push({
+      name: 'Reference',
+      status: 'ok',
+      detail: `fresh UI capture from ${config.config.reference.baseRef}; ${config.config.reference.build.length} build command(s) configured`,
+    });
+  } else {
+    checks.push(
+      await attempt('Baselines', async () => {
+        const key = environmentKeyFor(currentPlatform(), config.config.browser.engine);
+        const count = (
+          await createFileBaselineStore({ dir: config.paths.baselines, environmentKey: key }).list()
+        ).length;
+        const where = path.relative(context.io.cwd, path.join(config.paths.baselines, key)) || '.';
+        return count === 0
+          ? { status: 'warn', detail: `none yet in ${where}; run "viewev baseline create"` }
+          : { status: 'ok', detail: `${count} in ${where}` };
+      }),
+    );
+  }
 
   return checks;
 }

@@ -14,7 +14,7 @@ function percent(ratio: number): string {
   return value > 0 && value < 0.01 ? '<0.01%' : `${value.toFixed(2)}%`;
 }
 
-function describe(outcome: ScenarioOutcome): string {
+function describe(outcome: ScenarioOutcome, hasReference: boolean): string {
   switch (outcome.status) {
     case 'passed':
       return 'passed';
@@ -28,7 +28,7 @@ function describe(outcome: ScenarioOutcome): string {
         ? `size ${outcome.expected.width}x${outcome.expected.height} \u2192 ${outcome.actual.width}x${outcome.actual.height}`
         : `${percent(outcome.stats.diffRatio)} different from the approved baseline`;
     case 'missing-baseline':
-      return 'no approved baseline';
+      return hasReference ? 'no matching scenario on the target branch' : 'no approved baseline';
     case 'error':
       return `[${outcome.error.phase}] ${escapeMarkdown(outcome.error.message)}`;
   }
@@ -79,23 +79,46 @@ export function renderGithubSummary(file: ResultsFile): string {
   const byStatus = (status: ScenarioOutcome['status']): string[] =>
     file.scenarios
       .filter((scenario) => scenario.outcome.status === status)
-      .map((scenario) => `\`${scenario.id}\` \u2014 ${describe(scenario.outcome)}`);
+      .map(
+        (scenario) =>
+          `\`${scenario.id}\` \u2014 ${describe(scenario.outcome, file.reference !== undefined)}`,
+      );
+
+  const referenceLines =
+    file.reference === undefined
+      ? []
+      : [
+          '',
+          `> Reference UI captured from \`${escapeMarkdown(file.reference.ref)}\` at \`${file.reference.commit.slice(0, 12)}\`.`,
+        ];
 
   const lines = [
     '## Viewev visual tests',
     '',
     headline,
+    ...referenceLines,
     '',
-    '| Passed | Regressions | Changed by this PR | No baseline | Errors | Obsolete |',
-    '| ---: | ---: | ---: | ---: | ---: | ---: |',
-    `| ${summary.passed} | ${summary.regressions} | ${summary.changed} | ${summary.missingBaselines} | ${summary.errors} | ${summary.obsolete} |`,
+    file.reference !== undefined
+      ? '| Passed | Regressions | New scenarios | Errors | Removed from current UI |'
+      : '| Passed | Regressions | Changed by this PR | No baseline | Errors | Obsolete |',
+    file.reference !== undefined
+      ? '| ---: | ---: | ---: | ---: | ---: |'
+      : '| ---: | ---: | ---: | ---: | ---: | ---: |',
+    file.reference !== undefined
+      ? `| ${summary.passed} | ${summary.regressions} | ${summary.missingBaselines} | ${summary.errors} | ${summary.obsolete} |`
+      : `| ${summary.passed} | ${summary.regressions} | ${summary.changed} | ${summary.missingBaselines} | ${summary.errors} | ${summary.obsolete} |`,
     ...selectionLines(file),
     ...section('Errors', byStatus('error')),
     ...section('Regressions', byStatus('regression')),
     ...section('Changed by this PR (needs review of the baseline images)', byStatus('changed')),
-    ...section('Missing baselines', byStatus('missing-baseline')),
     ...section(
-      'Obsolete baselines',
+      file.reference !== undefined
+        ? 'New scenarios (no matching story on target branch)'
+        : 'Missing baselines',
+      byStatus('missing-baseline'),
+    ),
+    ...section(
+      file.reference !== undefined ? 'Scenarios removed from current UI' : 'Obsolete baselines',
       file.obsolete.map((id) => `\`${id}\``),
     ),
     ...section(

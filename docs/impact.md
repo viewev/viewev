@@ -1,7 +1,17 @@
-# Optional impact analysis
+# Impact analysis
 
-`viewev test --changed` can run only the scenarios affected by changed files. Viewev does not
-assume how source files relate to stories; each project supplies a small analysis module.
+When comparing a pull request with a freshly captured target branch, Viewev selects scenarios
+before taking screenshots. The Storybook analyzer traces static JavaScript, TypeScript and
+stylesheet imports starting from each story's `importPath`. Changed component, style, image and
+font dependencies select the stories that use them.
+
+The analyzer is conservative. It selects all scenarios when a story source is unavailable, an
+import cannot be resolved, the project uses a dynamic import pattern that cannot be followed, or
+a changed source/configuration file cannot be mapped. This protects coverage when Viewev cannot
+make a confident selection. `--filter` and `include`/`exclude` still apply after impact selection.
+
+For provider-specific logic, a project can still supply an analyzer module. `viewev test --changed`
+uses this extension for non-reference runs:
 
 ```js
 // viewev.config.mjs
@@ -14,9 +24,10 @@ export default {
 };
 ```
 
-The module's default export receives `changedFiles`, all discovered `scenarios`, `repoRoot`, and
-`baseRef`. It returns either `{ mode: 'all', reason }` or
-`{ mode: 'impact', scenarios: { [scenarioId]: ['reason'] } }`:
+The module's default export receives `changedFiles`, all discovered current-branch `scenarios`,
+`repoRoot`, and `baseRef`. During a fresh-reference run, it also receives `baseScenarios` and
+`baseRepoRoot` for the target branch. It returns either `{ mode: 'all', reason }` or
+`{ mode: 'subset', scenarios: { [scenarioId]: ['reason'] } }`:
 
 ```js
 // viewev-impact.mjs
@@ -31,16 +42,20 @@ export default ({ changedFiles, scenarios }) => {
     }
   }
 
-  return { mode: 'impact', scenarios: selected };
+  return { mode: 'subset', scenarios: selected };
 };
 ```
 
-Run `viewev test --changed`; `--base <ref>` overrides `impact.baseRef`. Changed files are measured
+Run `viewev test --changed` for legacy image-baseline comparisons; `--base <ref>` overrides
+`impact.baseRef`. For fresh target-branch comparisons, configure `reference` and the same
+`impact.module` is called with both scenario lists and repository roots. Changed files are measured
 from the Git merge base and include committed, staged, working-tree, and non-ignored untracked
 changes. The target ref must be available locally. If Git cannot determine the changes or the
 analysis module fails or returns invalid data, Viewev runs every filtered scenario and records
-why it fell back. This favors a slower run over missing a possible regression.
+why it fell back.
 
-Impact analysis only selects scenarios. It does not select approved baselines: baseline lookup
-uses the target branch configured by `baselines.baseRef`, `--base-ref`, or the GitHub Actions pull
-request environment.
+For Storybook projects using `reference`, no custom impact module is needed for common static
+imports. The target and current Storybooks are both discovered, and the import graph on each side
+is considered so story additions, removals and moved source files are handled. Other scenario
+providers can supply their own mapping with `impact.module`. Dynamic branch comparison does not
+read approved image baselines.

@@ -1,7 +1,13 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { summarize } from '../core/result.js';
-import type { RunResult, RunSummary, ScenarioOutcome, SelectionInfo } from '../core/result.js';
+import type {
+  ReferenceInfo,
+  RunResult,
+  RunSummary,
+  ScenarioOutcome,
+  SelectionInfo,
+} from '../core/result.js';
 import type { EnvironmentInfo } from '../shared/environment.js';
 import type { Size } from '../shared/size.js';
 
@@ -12,6 +18,7 @@ export interface ResultsFile {
   readonly startedAt: string;
   readonly durationMs: number;
   readonly environment?: EnvironmentInfo;
+  readonly reference?: ReferenceInfo;
   readonly summary: RunSummary;
   readonly warnings: readonly string[];
   readonly scenarios: ReadonlyArray<{
@@ -40,6 +47,7 @@ export function toResultsFile(result: RunResult): ResultsFile {
     startedAt: result.startedAt,
     durationMs: result.durationMs,
     ...(result.environment !== undefined ? { environment: result.environment } : {}),
+    ...(result.reference !== undefined ? { reference: result.reference } : {}),
     summary: summarize(result),
     warnings: result.warnings ?? [],
     scenarios: result.scenarios.map(({ scenario, outcome, durationMs, clipped }) => ({

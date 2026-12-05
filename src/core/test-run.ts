@@ -12,6 +12,7 @@ import type {
   ScenarioError,
   ScenarioOutcome,
   ScenarioResult,
+  ReferenceInfo,
   SelectionInfo,
 } from './result.js';
 
@@ -38,6 +39,8 @@ export interface TestRunOptions {
   readonly discoveredIds: readonly ScenarioId[];
   /** How the scenarios were chosen, recorded in the result when impact analysis took part. */
   readonly selection?: SelectionInfo;
+  /** Set when the baselines were captured from a target branch for this run only. */
+  readonly reference?: ReferenceInfo;
   readonly onResult?: (result: ScenarioResult) => void;
 }
 
@@ -207,6 +210,7 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
     startedAt: startedAt.toISOString(),
     durationMs: Date.now() - startedAt.getTime(),
     environment: deps.session.environment,
+    ...(options.reference !== undefined ? { reference: options.reference } : {}),
     scenarios,
     obsolete,
     ...(deps.proposed !== undefined ? { removed } : {}),

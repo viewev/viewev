@@ -123,6 +123,27 @@ const impactSchema = z
   .strict()
   .optional();
 
+const referenceCommandSchema = z
+  .object({
+    /** Executable to run in the temporary target-branch checkout. */
+    command: z.string().min(1),
+    /** Arguments are passed without shell interpolation. */
+    args: z.array(z.string()).default([]),
+  })
+  .strict();
+
+export type ReferenceCommand = z.infer<typeof referenceCommandSchema>;
+
+const referenceSchema = z
+  .object({
+    /** Target ref used outside pull-request CI. GITHUB_BASE_REF takes precedence in GitHub Actions. */
+    baseRef: z.string().min(1).default('origin/main'),
+    /** Install and build steps that make the target ref's configured provider available. */
+    build: z.array(referenceCommandSchema).min(1),
+  })
+  .strict()
+  .optional();
+
 export const configSchema = z
   .object({
     provider: storybookProviderSchema,
@@ -143,8 +164,15 @@ export const configSchema = z
     variants: variantsSchema,
     /** Optional: lets "viewev test --changed" run only the scenarios a change affects. */
     impact: impactSchema,
+    /** Optional: render a target Git ref on demand instead of reading committed image baselines. */
+    reference: referenceSchema,
   })
-  .strict();
+  .strict()
+  .refine((config) => config.reference === undefined || config.provider.staticDir !== undefined, {
+    path: ['reference'],
+    message:
+      'Dynamic branch comparison needs provider.staticDir so both Storybooks can be built and captured.',
+  });
 
 /** What a user writes in their config file. */
 export type ViewevConfigInput = z.input<typeof configSchema>;

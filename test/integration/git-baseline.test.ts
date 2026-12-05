@@ -69,9 +69,9 @@ afterAll(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-describe('Git target-branch baselines (real Chromium)', () => {
-  it('reads approved screenshots from the GitHub pull request base branch', async () => {
-    const result = await viewev(['test'], { GITHUB_BASE_REF: 'main' });
+describe('legacy Git image-baseline mode (real Chromium)', () => {
+  it('can explicitly read approved screenshots from a Git ref in pull-request CI', async () => {
+    const result = await viewev(['test', '--base-ref', 'origin/main'], { GITHUB_BASE_REF: 'main' });
 
     expect(result.code, `${result.stderr}\n${result.stdout}`).toBe(ExitCode.VisualFailure);
     expect(result.stdout).toContain('FAIL  fixture-box--default');

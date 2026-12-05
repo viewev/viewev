@@ -12,7 +12,11 @@ export function formatEnvironment(environment: EnvironmentInfo): string {
 }
 
 /** One line per scenario result. Returns undefined for passes unless `verbose` is set. */
-export function formatScenarioResult(result: ScenarioResult, verbose: boolean): string | undefined {
+export function formatScenarioResult(
+  result: ScenarioResult,
+  verbose: boolean,
+  reference?: string,
+): string | undefined {
   const { id } = result.scenario;
   const note = result.clipped === true ? '  (clipped by the viewport)' : '';
   const { outcome } = result;
@@ -29,7 +33,9 @@ export function formatScenarioResult(result: ScenarioResult, verbose: boolean): 
     case 'changed':
       return `  CHG   ${id}  ${outcome.change === 'added' ? 'new baseline' : 'baseline update'} proposed by this change${note}`;
     case 'missing-baseline':
-      return `  NEW   ${id}  no baseline${note}`;
+      return reference === undefined
+        ? `  NEW   ${id}  no baseline${note}`
+        : `  NEW   ${id}  no matching scenario on ${reference}${note}`;
     case 'error':
       return `  ERR   ${id}  [${outcome.error.phase}] ${outcome.error.message}`;
   }
@@ -52,7 +58,9 @@ export function formatTestSummary(
     `${plural(summary.total, 'scenario')}: ${summary.passed} passed, ` +
       `${plural(summary.regressions, 'regression')}, ` +
       (summary.changed > 0 ? `${summary.changed} changed by this change, ` : '') +
-      `${summary.missingBaselines} missing ${summary.missingBaselines === 1 ? 'baseline' : 'baselines'}, ` +
+      (result.reference !== undefined
+        ? `${plural(summary.missingBaselines, 'new scenario')} absent from reference, `
+        : `${summary.missingBaselines} missing ${summary.missingBaselines === 1 ? 'baseline' : 'baselines'}, `) +
       `${plural(summary.errors, 'error')}`,
   );
 
@@ -76,9 +84,13 @@ export function formatTestSummary(
     const verdict = options.failOnObsolete ? 'fails the run' : 'warning only';
     lines.push(
       '',
-      `${plural(result.obsolete.length, 'obsolete baseline')} with no matching scenario (${verdict}):`,
+      result.reference !== undefined
+        ? `${plural(result.obsolete.length, 'scenario')} removed since ${result.reference.ref} (${verdict}):`
+        : `${plural(result.obsolete.length, 'obsolete baseline')} with no matching scenario (${verdict}):`,
       ...result.obsolete.map((id) => `  ${id}`),
-      'Remove them with "viewev baseline prune --yes".',
+      ...(result.reference === undefined
+        ? ['Remove them with "viewev baseline prune --yes".']
+        : []),
     );
   }
 
@@ -89,22 +101,34 @@ export function formatTestSummary(
   for (const warning of result.warnings ?? []) lines.push('', `Warning: ${warning}`);
 
   if (summary.missingBaselines > 0) {
-    lines.push('', 'Create missing baselines with "viewev baseline create".');
-  }
-  if (summary.regressions > 0) {
     lines.push(
       '',
-      'If the changes are intended, approve them with "viewev baseline update --filter <id>"',
-      'and review the changed images in Git before committing.',
+      result.reference !== undefined
+        ? 'These scenarios have no matching story in the target branch; review their screenshots in the report.'
+        : 'Create missing baselines with "viewev baseline create".',
     );
   }
-  lines.push(
-    '',
-    `Baselines: ${options.baselineDir}`,
-    `Report:    ${options.reportPath}`,
-    `Results:   ${options.resultsPath}`,
-    '',
-  );
+  if (summary.regressions > 0) {
+    if (result.reference !== undefined) {
+      lines.push(
+        '',
+        `Review the visual differences from the freshly captured ${result.reference.ref} UI in the report.`,
+      );
+    } else {
+      lines.push(
+        '',
+        'If the changes are intended, approve them with "viewev baseline update --filter <id>"',
+        'and review the changed images in Git before committing.',
+      );
+    }
+  }
+  lines.push('');
+  if (result.reference !== undefined) {
+    lines.push(`Reference: ${result.reference.ref} (${result.reference.commit.slice(0, 12)})`);
+  } else {
+    lines.push(`Baselines: ${options.baselineDir}`);
+  }
+  lines.push(`Report:    ${options.reportPath}`, `Results:   ${options.resultsPath}`, '');
   return lines.join('\n');
 }
 

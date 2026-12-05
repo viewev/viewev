@@ -107,7 +107,6 @@ class PlaywrightSession implements CaptureSession {
       }
       await page.evaluate(WAIT_FOR_FONTS);
       await page.evaluate(WAIT_FOR_IMAGES);
-
       const png = await this.stableScreenshot(page, request, (next) => {
         phase = next;
       });

@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import type { LoadedConfig } from '../config/load.js';
 import { applyImpact, fallbackToAll } from '../core/impact.js';
 import type { ImpactPlan } from '../core/impact.js';
-import type { ImpactAnalyzer, ImpactSelection } from '../impact/types.js';
+import type { ImpactAnalyzer, ImpactInput, ImpactSelection } from '../impact/types.js';
 import { parseImpactSelection } from '../impact/types.js';
 import { changedFiles } from '../impact/git.js';
 import type { VisualScenario } from '../scenarios/model.js';
@@ -30,6 +30,26 @@ async function loadAnalyzer(file: string): Promise<ImpactAnalyzer> {
   return loaded.default as ImpactAnalyzer;
 }
 
+/** Runs a project's impact extension, falling back to every scenario if it cannot be trusted. */
+export async function analyzeWithConfiguredImpact(
+  loaded: LoadedConfig,
+  input: ImpactInput,
+): Promise<ImpactSelection> {
+  const modulePath = loaded.paths.impactModule;
+  if (modulePath === undefined) {
+    return fallbackToAll('No provider impact analyzer is configured; every scenario runs.');
+  }
+
+  try {
+    const analyzer = await loadAnalyzer(modulePath);
+    return parseImpactSelection(await analyzer(input));
+  } catch (error) {
+    return fallbackToAll(
+      `The impact analysis failed (${describe(error)}), so every scenario runs.`,
+    );
+  }
+}
+
 /**
  * Picks the scenarios a change affects. Whenever the analysis cannot be trusted (Git cannot
  * tell what changed, the module is broken or returns nonsense) every scenario runs: running
@@ -42,8 +62,7 @@ export async function selectByImpact(
   request: ImpactRequest,
 ): Promise<ImpactPlan> {
   const { impact } = loaded.config;
-  const modulePath = loaded.paths.impactModule;
-  if (impact === undefined || modulePath === undefined) {
+  if (impact === undefined || loaded.paths.impactModule === undefined) {
     throw new ConfigError(
       'Impact analysis is not configured. Add impact: { module: "./impact.mjs" } to the config ' +
         'to use --changed. See docs/impact.md.',
@@ -64,22 +83,12 @@ export async function selectByImpact(
     );
   }
 
-  let selection: ImpactSelection;
-  try {
-    const analyzer = await loadAnalyzer(modulePath);
-    selection = parseImpactSelection(
-      await analyzer({
-        changedFiles: changes.files,
-        scenarios: discovered,
-        repoRoot: changes.repoRoot,
-        baseRef,
-      }),
-    );
-  } catch (error) {
-    selection = fallbackToAll(
-      `The impact analysis failed (${describe(error)}), so every scenario runs.`,
-    );
-  }
+  const selection = await analyzeWithConfiguredImpact(loaded, {
+    changedFiles: changes.files,
+    scenarios: discovered,
+    repoRoot: changes.repoRoot,
+    baseRef,
+  });
 
   return applyImpact(filtered, selection, { baseRef, changedFileCount: changes.files.length });
 }

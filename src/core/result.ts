@@ -67,6 +67,12 @@ export interface ScenarioResult {
   readonly clipped?: boolean;
 }
 
+/** Commit whose application UI was captured as the comparison reference for this run. */
+export interface ReferenceInfo {
+  readonly ref: string;
+  readonly commit: string;
+}
+
 /** How the scenarios of a run were chosen, when impact analysis took part. */
 export interface SelectionInfo {
   /** "all": every scenario runs (possibly as a fallback). "impact": only affected ones run. */
@@ -86,6 +92,7 @@ export interface RunResult {
   readonly startedAt: string;
   readonly durationMs: number;
   readonly environment?: EnvironmentInfo;
+  readonly reference?: ReferenceInfo;
   readonly scenarios: readonly ScenarioResult[];
   /** Baselines that exist on disk but no longer have a scenario. */
   readonly obsolete: readonly ScenarioId[];

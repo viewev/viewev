@@ -39,6 +39,30 @@ describe('config schema', () => {
     expect(config.baselines.baseRef).toBe('origin/release');
   });
 
+  it('accepts target-ref build commands for fresh PR references', () => {
+    const config = parseConfig({
+      ...minimal,
+      provider: { type: 'storybook', staticDir: 'storybook-static' },
+      reference: {
+        baseRef: 'origin/release',
+        build: [{ command: 'yarn', args: ['install', '--immutable'] }],
+      },
+    });
+    expect(config.reference).toEqual({
+      baseRef: 'origin/release',
+      build: [{ command: 'yarn', args: ['install', '--immutable'] }],
+    });
+  });
+
+  it('requires at least one target-ref build command', () => {
+    expect(() =>
+      parseConfig({
+        ...minimal,
+        reference: { build: [] },
+      }),
+    ).toThrow(/reference.build/);
+  });
+
   it('requires exactly one of url and staticDir', () => {
     expect(() => parseConfig({ provider: { type: 'storybook' } })).toThrow(/exactly one of/);
     expect(() =>

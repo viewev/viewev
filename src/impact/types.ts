@@ -18,6 +18,10 @@ export interface ImpactInput {
   /** Absolute path of the repository root. */
   readonly repoRoot: string;
   readonly baseRef: string;
+  /** Scenarios discovered in the freshly built target branch, for on-demand reference runs. */
+  readonly baseScenarios?: readonly VisualScenario[];
+  /** Absolute repository path of the freshly built target branch, for on-demand reference runs. */
+  readonly baseRepoRoot?: string;
 }
 
 export type ImpactSelection =

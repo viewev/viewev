@@ -72,7 +72,7 @@ function details(scenario: ScenarioEntry): string {
   );
 }
 
-function summaryText(scenario: ScenarioEntry): string {
+function summaryText(scenario: ScenarioEntry, hasReference: boolean): string {
   const { outcome } = scenario;
   switch (outcome.status) {
     case 'passed':
@@ -82,7 +82,9 @@ function summaryText(scenario: ScenarioEntry): string {
         ? `size changed ${outcome.expected.width}x${outcome.expected.height} → ${outcome.actual.width}x${outcome.actual.height}`
         : `${percent(outcome.stats.diffRatio)} different (${outcome.stats.diffPixels} of ${outcome.stats.totalPixels} px)`;
     case 'missing-baseline':
-      return 'no approved baseline yet';
+      return hasReference
+        ? 'no matching scenario on the target branch'
+        : 'no approved baseline yet';
     case 'changed':
       if (outcome.change === 'added') return 'new baseline proposed by this change';
       return outcome.cause === 'dimensions'
@@ -93,7 +95,7 @@ function summaryText(scenario: ScenarioEntry): string {
   }
 }
 
-function body(scenario: ScenarioEntry): string {
+function body(scenario: ScenarioEntry, hasReference: boolean): string {
   const { outcome, id } = scenario;
   switch (outcome.status) {
     case 'passed':
@@ -101,7 +103,7 @@ function body(scenario: ScenarioEntry): string {
     case 'error':
       return `<p class="error-text">${e(outcome.error.message)}</p>`;
     case 'missing-baseline':
-      return `<div class="images">${figure('Actual', outcome.artifacts.actual, id)}</div>`;
+      return `<div class="images">${figure(hasReference ? 'Current UI' : 'Actual', outcome.artifacts.actual, id)}</div>`;
     case 'changed': {
       const { expected, actual, diff } = outcome.artifacts;
       return (
@@ -121,19 +123,21 @@ function body(scenario: ScenarioEntry): string {
   }
 }
 
-function scenarioHtml(scenario: ScenarioEntry): string {
+function scenarioHtml(scenario: ScenarioEntry, hasReference: boolean): string {
   const { status } = scenario.outcome;
-  const label = `<span class="badge ${status}">${STATUS_LABELS[status]}</span>`;
+  const statusLabel =
+    status === 'missing-baseline' && hasReference ? 'New scenario' : STATUS_LABELS[status];
+  const label = `<span class="badge ${status}">${statusLabel}</span>`;
   const title =
     `${label} <span class="id">${e(scenario.id)}</span> ` +
-    `<span class="muted">${e(scenario.name)}</span> <span class="muted">— ${e(summaryText(scenario))}</span>`;
+    `<span class="muted">${e(scenario.name)}</span> <span class="muted">— ${e(summaryText(scenario, hasReference))}</span>`;
 
   if (status === 'passed') {
     return `<div class="scenario row" data-status="${status}">${title}</div>`;
   }
   return (
     `<details class="scenario" data-status="${status}" open><summary>${title}</summary>` +
-    `${body(scenario)}${details(scenario)}</details>`
+    `${body(scenario, hasReference)}${details(scenario)}</details>`
   );
 }
 
@@ -209,6 +213,7 @@ export function renderReportHtml(file: ResultsFile): string {
   const filterLabels: Record<(typeof FILTERS)[number], string> = {
     all: 'All',
     ...STATUS_LABELS,
+    'missing-baseline': file.reference !== undefined ? 'New scenario' : 'No baseline',
   };
   const buttons = FILTERS.map(
     (f) =>
@@ -255,8 +260,10 @@ export function renderReportHtml(file: ResultsFile): string {
 
   const obsolete =
     file.obsolete.length > 0
-      ? `<h2>Obsolete baselines (${file.obsolete.length})</h2>` +
-        '<p class="muted">These baselines have no matching scenario. Remove them with <code>viewev baseline prune --yes</code>.</p>' +
+      ? `<h2>${file.reference !== undefined ? 'Scenarios removed since reference' : 'Obsolete baselines'} (${file.obsolete.length})</h2>` +
+        (file.reference !== undefined
+          ? `<p class="muted">These scenarios exist on ${e(file.reference.ref)} but not in the current UI.</p>`
+          : '<p class="muted">These baselines have no matching scenario. Remove them with <code>viewev baseline prune --yes</code>.</p>') +
         `<ul class="plain">${file.obsolete.map((id) => `<li class="id">${e(id)}</li>`).join('')}</ul>`
       : '';
 
@@ -273,17 +280,18 @@ export function renderReportHtml(file: ResultsFile): string {
 <h1>Viewev report</h1>
 <div class="muted"><time datetime="${e(file.startedAt)}">${e(file.startedAt)}</time> · ${file.durationMs} ms</div>
 <div class="muted">${environment}</div>
+${file.reference !== undefined ? `<div class="muted">Reference UI: ${e(file.reference.ref)} (${e(file.reference.commit.slice(0, 12))})</div>` : ''}
 ${selectionHtml}
 <div class="counts">${buttons}</div>
 </header>
 <main data-filter="all">
 ${warnings}
 <h2>Scenarios</h2>
-${sorted.length > 0 ? sorted.map(scenarioHtml).join('\n') : '<p class="muted">No scenarios were run.</p>'}
+${sorted.length > 0 ? sorted.map((scenario) => scenarioHtml(scenario, file.reference !== undefined)).join('\n') : '<p class="muted">No scenarios were run.</p>'}
 ${obsolete}
 ${removedHtml}
 </main>
-<footer class="muted">Generated by Viewev. Approve intended changes with <code>viewev baseline update</code> and review the changed images in Git.</footer>
+<footer class="muted">${file.reference !== undefined ? `Generated by Viewev. Expected images are fresh captures from ${e(file.reference.ref)} (${e(file.reference.commit.slice(0, 12))}).` : 'Generated by Viewev. Approve intended changes with <code>viewev baseline update</code> and review the changed images in Git.'}</footer>
 <script>${SCRIPT}</script>
 </body>
 </html>

@@ -83,12 +83,13 @@ Never claim tests passed without actually running them.
 
 ## Baseline Principles
 
-- Baselines represent approved visual references.
-- Test execution must never modify baselines.
-- Baseline updates must be explicit.
-- Missing baselines must be reported clearly.
-- PR testing should compare against approved target-branch
-  baselines.
+- In pull requests, the target branch's UI is the visual reference; Viewev captures it fresh for
+  each run instead of requiring committed approved image files.
+- Test execution must never modify stored local baselines.
+- Local baseline updates must be explicit.
+- Missing local baselines must be reported clearly.
+- PR testing should render the target branch and compare affected scenarios against the current
+  branch in the same environment.
 - Intentional visual changes require review before acceptance.
 
 ## Scope Discipline
