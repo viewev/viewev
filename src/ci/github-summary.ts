@@ -61,9 +61,26 @@ function selectionLines(file: ResultsFile): string[] {
   ];
 }
 
-/** Markdown for the GitHub Actions job summary. Pure; the CLI decides where it is written. */
-export function renderGithubSummary(file: ResultsFile): string {
+export interface GithubSummaryOptions {
+  readonly reportUrl?: string;
+}
+
+/** Validates that a hosted report URL uses http or https so markdown links stay safe. */
+export function parseReportUrl(url: string): string | undefined {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return undefined;
+    return parsed.toString().replace(/\(/g, '%28').replace(/\)/g, '%29');
+  } catch {
+    return undefined;
+  }
+}
+
+/** Markdown for the GitHub Actions job summary or PR comment. Pure; the CLI decides where it is written. */
+export function renderGithubSummary(file: ResultsFile, options?: GithubSummaryOptions): string {
   const { summary } = file;
+  const reportUrl =
+    options?.reportUrl !== undefined ? parseReportUrl(options.reportUrl) : undefined;
   const failed =
     summary.errors > 0 ||
     summary.regressions > 0 ||
@@ -75,6 +92,13 @@ export function renderGithubSummary(file: ResultsFile): string {
     : summary.changed > 0 || summary.removed > 0
       ? '\ud83d\udd35 **Visual changes need review**'
       : '\u2705 **No visual changes**';
+
+  const reportLinkLines =
+    reportUrl === undefined ? [] : ['', `**[Open visual report](${reportUrl})**`];
+  const footerLine =
+    reportUrl === undefined
+      ? 'Open the report artifact for expected, actual and difference images.'
+      : `[Open the visual report](${reportUrl}) for expected, actual and difference images.`;
 
   const byStatus = (status: ScenarioOutcome['status']): string[] =>
     file.scenarios
@@ -96,6 +120,7 @@ export function renderGithubSummary(file: ResultsFile): string {
     '## Viewev visual tests',
     '',
     headline,
+    ...reportLinkLines,
     ...referenceLines,
     '',
     file.reference !== undefined
@@ -130,7 +155,7 @@ export function renderGithubSummary(file: ResultsFile): string {
       file.warnings.map((warning) => escapeMarkdown(warning)),
     ),
     '',
-    'Open the report artifact for expected, actual and difference images.',
+    footerLine,
     '',
   ];
   return lines.join('\n');

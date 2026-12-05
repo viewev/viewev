@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { escapeMarkdown, renderGithubSummary } from '../../src/ci/github-summary.js';
+import {
+  escapeMarkdown,
+  parseReportUrl,
+  renderGithubSummary,
+} from '../../src/ci/github-summary.js';
 import { formatScenarioResult, formatTestSummary } from '../../src/cli/format.js';
 import { summarize } from '../../src/core/result.js';
 import type { RunResult, ScenarioOutcome, ScenarioResult } from '../../src/core/result.js';
@@ -154,5 +158,28 @@ describe('GitHub job summary', () => {
 
   it('escapes characters that would break markdown', () => {
     expect(escapeMarkdown('a|b`c\nd')).toBe('a\\|b\\`c d');
+  });
+
+  it('links to the hosted report URL when provided', () => {
+    const text = renderGithubSummary(toResultsFile(changedRun), {
+      reportUrl: 'https://example.github.io/repo/pr/18/',
+    });
+
+    expect(text).toContain('**[Open visual report](https://example.github.io/repo/pr/18/)**');
+    expect(text).toContain(
+      '[Open the visual report](https://example.github.io/repo/pr/18/) for expected, actual and difference images.',
+    );
+    expect(text).not.toContain('Open the report artifact');
+  });
+
+  it('ignores unsafe report URLs and encodes parentheses', () => {
+    expect(parseReportUrl('javascript:alert(1)')).toBeUndefined();
+    expect(parseReportUrl('https://example.com/pr/(18)/')).toBe('https://example.com/pr/%2818%29/');
+
+    const text = renderGithubSummary(toResultsFile(changedRun), {
+      reportUrl: 'javascript:alert(1)',
+    });
+    expect(text).not.toContain('javascript:');
+    expect(text).toContain('Open the report artifact');
   });
 });
