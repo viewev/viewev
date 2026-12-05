@@ -101,7 +101,7 @@ jobs:
         env:
           PAGES_DIR: ${{ runner.temp }}/viewev-pages
         run: |
-          git fetch origin gh-pages || true
+          git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages || true
           if git show-ref --verify --quiet refs/remotes/origin/gh-pages; then
             git worktree add -b gh-pages "$PAGES_DIR" origin/gh-pages
           else
@@ -143,7 +143,7 @@ jobs:
                 break
               fi
               if [ "$attempt" -eq 5 ]; then exit 1; fi
-              git fetch origin gh-pages
+              git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
               git -C "$PAGES_DIR" merge --no-edit --allow-unrelated-histories origin/gh-pages
             done
           fi
@@ -257,7 +257,7 @@ jobs:
             echo "No Pages report branch exists yet."
             exit 0
           fi
-          git fetch origin gh-pages
+          git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
           git worktree add -b gh-pages "$PAGES_DIR" origin/gh-pages
           git -C "$PAGES_DIR" config user.name "github-actions[bot]"
           git -C "$PAGES_DIR" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -274,7 +274,7 @@ jobs:
                 break
               fi
               if [ "$attempt" -eq 5 ]; then exit 1; fi
-              git fetch origin gh-pages
+              git fetch origin +refs/heads/gh-pages:refs/remotes/origin/gh-pages
               git -C "$PAGES_DIR" merge --no-edit origin/gh-pages
             done
           fi
