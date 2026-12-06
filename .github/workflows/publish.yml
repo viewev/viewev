@@ -79,7 +79,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/viewev-package"
           npm pack --pack-destination "$RUNNER_TEMP/viewev-package"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: viewev-npm-package
           path: ${{ runner.temp }}/viewev-package/*.tgz
