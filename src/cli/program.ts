@@ -5,6 +5,7 @@ import { registerBaselineCommand } from './commands/baseline.js';
 import { registerCaptureCommand } from './commands/capture.js';
 import { registerConfigCommand } from './commands/config.js';
 import { registerDoctorCommand } from './commands/doctor.js';
+import { registerInstallCommand } from './commands/install.js';
 import { registerReportCommand } from './commands/report.js';
 import { registerScenariosCommand } from './commands/scenarios.js';
 import { registerTestCommand } from './commands/test.js';
@@ -56,6 +57,7 @@ export function createProgram(io: CliIO): BuiltProgram {
   registerBaselineCommand(program, context);
   registerReportCommand(program, context);
   registerDoctorCommand(program, context);
+  registerInstallCommand(program, context);
   registerCaptureCommand(program, context);
 
   return { program, exitCode: () => exitCode };

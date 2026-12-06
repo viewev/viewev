@@ -102,6 +102,8 @@ export interface RunResult {
   readonly warnings?: readonly string[];
   /** Present when the scenarios were chosen by impact analysis ("viewev test --changed"). */
   readonly selection?: SelectionInfo;
+  /** Which kinds of difference fail the run. Absent in results written by older versions. */
+  readonly policy?: RunPolicy;
 }
 
 export interface RunSummary {
@@ -118,7 +120,15 @@ export interface RunSummary {
 
 export interface ExitPolicy {
   readonly failOnObsolete: boolean;
+  /**
+   * Whether scenarios without a baseline (or, in a branch comparison, without a matching scenario
+   * on the target branch) fail the run. Defaults to true.
+   */
+  readonly failOnMissing?: boolean;
 }
+
+/** The exit policy a run actually used, recorded so reports and summaries can explain it. */
+export type RunPolicy = Required<ExitPolicy>;
 
 export function summarize(result: RunResult): RunSummary {
   let passed = 0;
@@ -170,7 +180,9 @@ export function exitCodeFor(summary: RunSummary, policy: ExitPolicy): ExitCode {
   if (summary.errors > 0) return ExitCode.ExecutionError;
 
   const visualFailures =
-    summary.regressions + summary.missingBaselines + (policy.failOnObsolete ? summary.obsolete : 0);
+    summary.regressions +
+    ((policy.failOnMissing ?? true) ? summary.missingBaselines : 0) +
+    (policy.failOnObsolete ? summary.obsolete : 0);
   if (visualFailures > 0) return ExitCode.VisualFailure;
 
   return ExitCode.Ok;

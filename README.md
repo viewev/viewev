@@ -20,8 +20,17 @@ npm install --save-dev viewev@beta
 yarn add --dev viewev@beta
 ```
 
-Install Chromium once with `npx playwright install chromium` (npm) or
-`yarn exec playwright install chromium` (Yarn).
+Install Chromium once with Viewev's own command. It installs the exact Chromium build that matches
+the `playwright-core` version Viewev ships with, so it works the same with npm and Yarn and never
+gets out of step with your other Playwright installs:
+
+```bash
+npx viewev install        # npm
+yarn viewev install       # Yarn
+```
+
+On a fresh Linux machine, add `--with-deps` to install the system packages Chromium needs. Run
+`viewev doctor` to check the result.
 
 > **Status: early development (beta).** Pull request comparison can build and capture the target
 > branch on demand; see [docs/ci.md](docs/ci.md).
@@ -45,15 +54,20 @@ Available today:
 ```bash
 viewev config check                          # validate the config file
 viewev scenarios list [--filter <glob...>]   # list the scenarios that would be captured
+viewev scenarios list --changed [--base <ref>] [-v]   # only scenarios affected by the changes (needs "impact")
 viewev test [--filter <glob...>] [-v]        # compare against the configured target branch
 viewev test [--compare-ref <ref>]            # build and capture a Git ref as the reference
+viewev test --changed [--base <ref>]         # legacy mode: only affected scenarios (needs "impact")
 viewev test --base-ref <ref>                 # legacy mode: read committed image baselines
 viewev test --baseline-dir <dir> --proposed-dir <dir>   # use an explicitly checked-out baseline directory
 viewev baseline create                       # create missing baselines only
 viewev baseline update --filter <glob...>    # approve changed screenshots (or --all)
 viewev baseline prune [--yes]                # list or delete baselines with no scenario
 viewev report                                # render the HTML report again from the last run
+viewev report --from <dir> --to <dir> [--url <url> --github-summary <file>]
+                                             # render a downloaded report artifact for publishing
 viewev doctor                                # check Node.js, config, Chromium and Storybook
+viewev install [--with-deps]                 # install the matching Chromium build
 viewev capture --out <dir>                   # capture screenshots only (debugging aid)
 ```
 
@@ -64,8 +78,17 @@ Viewev writes a self-contained HTML report to
 `.viewev/report/index.html` (a searchable scenario list with large side-by-side comparison, a
 difference view, and status filters) plus `results.json`; both are ready to upload as CI artifacts.
 Exit codes:
-`0` passed, `1` regressions or scenarios without a matching target-branch scenario, `2` execution
-errors, `3` configuration or usage errors.
+
+- `0`: passed.
+- `1`: visual failures. In a branch comparison these are pixel or size differences, scenarios that
+  have no matching scenario on the target branch (new stories), and, unless
+  `baselines.failOnObsolete` is `false`, stories removed since the target branch.
+- `2`: execution errors, for example a scenario that could not be captured. These take precedence
+  over `1`.
+- `3`: configuration or usage errors.
+
+A branch comparison has no built-in way yet to accept an intentional change; see
+[docs/ci.md](docs/ci.md#intentional-visual-changes).
 
 On GitHub Actions pull requests, Viewev uses `GITHUB_BASE_REF` automatically. The target ref must
 be available locally; use `actions/checkout` with `fetch-depth: 0`. Each project supplies commands
@@ -88,10 +111,12 @@ export default defineConfig({
 ```
 
 The `build` commands run from the target checkout root, in order. The Storybook output must be at
-the configured `provider.staticDir` path. Storybook impact analysis follows story imports through
-JavaScript, TypeScript and stylesheets; changes it cannot map confidently run all scenarios.
+the configured `provider.staticDir` path. On Windows the commands run through `cmd.exe` so `.cmd`
+shims such as `npm` and `yarn` work, so avoid shell metacharacters in their arguments. Storybook
+impact analysis follows story imports through JavaScript, TypeScript and stylesheets; changes it
+cannot map confidently run all scenarios.
 
-`capture` needs Chromium. Install it once with `npx playwright-core install chromium`.
+`capture` needs Chromium; see [Install the beta](#install-the-beta).
 With `provider.staticDir`, Viewev serves a built Storybook itself; with `provider.url`, it uses a
 running one. Stories tagged `viewev-skip` are not captured.
 
@@ -109,6 +134,37 @@ export default defineConfig({
 ```
 
 Everything except `provider` has a default. Unknown keys are rejected, so typos are caught.
+
+### Options
+
+| Option                          | Default                | Meaning                                                                                       |
+| ------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
+| `provider.type`                 | required               | `storybook` (the only provider today)                                                         |
+| `provider.staticDir`            | none                   | Built Storybook directory, relative to the config file. Required when `reference` is set      |
+| `provider.url`                  | none                   | URL of a running Storybook. Set exactly one of `staticDir` and `url`                          |
+| `include`, `exclude`            | `[]`                   | Glob patterns matched against scenario ids. Empty `include` means every scenario              |
+| `viewport`                      | `1280` x `720`         | Default viewport. Screenshots are always of the viewport, never the full page                 |
+| `variants`                      | `[]`                   | Extra renderings of every story; see [Variants](#variants)                                    |
+| `capture.deviceScaleFactor`     | `1`                    | Pixel density, up to `4`                                                                      |
+| `capture.locale`                | `en-US`                | Browser locale                                                                                |
+| `capture.timezoneId`            | `UTC`                  | Browser time zone                                                                             |
+| `capture.colorScheme`           | `light`                | `light` or `dark`                                                                             |
+| `capture.reducedMotion`         | `true`                 | Emulate `prefers-reduced-motion: reduce`                                                      |
+| `capture.disableAnimations`     | `true`                 | Finish and freeze CSS animations and transitions before capture                               |
+| `capture.timeoutMs`             | `30000`                | Per-scenario limit for navigation, readiness and waiting for fonts and images                 |
+| `comparison.colorThreshold`     | `0.1`                  | Per-pixel perceptual tolerance from `0` to `1`                                                |
+| `comparison.maxDiffPixels`      | `0`                    | Differing pixels allowed before a scenario fails                                              |
+| `comparison.maxDiffRatio`       | none                   | Allowed fraction of differing pixels; the larger of the two limits applies                    |
+| `concurrency`                   | `4`                    | Scenarios captured in parallel, `1` to `32`                                                   |
+| `report.dir`                    | `.viewev/report`       | Where `results.json` and the HTML report are written                                          |
+| `reference.baseRef`             | `origin/main`          | Target ref outside GitHub pull requests; `GITHUB_BASE_REF` takes precedence in them           |
+| `reference.build`               | required with `reference` | Ordered `{ command, args }` steps that install and build the target branch's Storybook      |
+| `impact.module`, `impact.baseRef` | none, `origin/main`  | Custom impact analysis for non-Storybook providers; see [docs/impact.md](docs/impact.md)      |
+| `baselines.dir`                 | `.viewev/baselines`    | Legacy image baselines                                                                        |
+| `baselines.baseRef`             | none                   | Legacy mode: Git ref to read committed baselines from                                         |
+| `baselines.failOnObsolete`      | `true`                 | Fail on baselines without a scenario, and on stories removed since the target branch          |
+| `baselines.strictEnvironment`   | `false`                | Legacy mode: fail instead of warn when baselines come from another Chromium or OS             |
+| `browser.engine`                | `chromium`             | The only engine today                                                                         |
 
 For per-pull-request GitHub Pages reports with automatic cleanup after a PR closes, see
 [the GitHub Actions guide](docs/ci.md#host-pull-request-reports-on-github-pages).
@@ -138,13 +194,16 @@ run and environment. Optional local image baselines are stored per environment (
 
 ## Development
 
-Requires Node.js 20 or later.
+Requires Node.js 20 or later (Node.js 20 has reached end of life upstream, so prefer 22 or later
+for day-to-day work). See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 npm install
+npm run format:check
 npm run typecheck
 npm run lint
 npm test
+npm run test:integration   # needs Chromium
 npm run build
 ```
 

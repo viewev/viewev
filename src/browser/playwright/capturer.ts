@@ -29,16 +29,38 @@ const CHROMIUM_ARGS = [
 const MAX_STABILITY_ATTEMPTS = 5;
 const STABILITY_INTERVAL_MS = 100;
 
-// Evaluated as strings so this module does not need the DOM type library.
-const WAIT_FOR_FONTS = 'document.fonts.ready.then(() => true)';
-const WAIT_FOR_IMAGES = `Promise.all(
-  Array.from(document.images)
-    .filter((image) => !image.complete)
-    .map((image) => new Promise((resolve) => {
-      image.addEventListener('load', resolve, { once: true });
-      image.addEventListener('error', resolve, { once: true });
-    }))
-).then(() => true)`;
+// Evaluated as strings so this module does not need the DOM type library. The waits are bounded
+// inside the page: a font or image that never settles must not hang a whole run.
+function waitForFonts(timeoutMs: number): string {
+  return `Promise.race([
+    document.fonts.ready.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ${Math.trunc(timeoutMs)})),
+  ])`;
+}
+
+/**
+ * Waits for images that can still change the screenshot. Lazy images outside the viewport never
+ * load until scrolled into view and never appear in a viewport screenshot, so they are skipped.
+ */
+function waitForImages(timeoutMs: number): string {
+  return `Promise.race([
+    Promise.all(
+      Array.from(document.images)
+        .filter((image) => {
+          if (image.complete) return false;
+          if (image.loading !== 'lazy') return true;
+          const box = image.getBoundingClientRect();
+          return box.bottom > 0 && box.right > 0 &&
+            box.top < window.innerHeight && box.left < window.innerWidth;
+        })
+        .map((image) => new Promise((resolve) => {
+          image.addEventListener('load', resolve, { once: true });
+          image.addEventListener('error', resolve, { once: true });
+        }))
+    ).then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ${Math.trunc(timeoutMs)})),
+  ])`;
+}
 const CONTENT_OVERFLOWS = `(() => {
   const root = document.documentElement;
   return root.scrollWidth > root.clientWidth || root.scrollHeight > root.clientHeight;
@@ -46,6 +68,22 @@ const CONTENT_OVERFLOWS = `(() => {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Extra time the Node side allows beyond the in-page timeout, for pages that stop responding. */
+const PAGE_RESPONSE_GRACE_MS = 5_000;
+
+/** Rejects when the page does not answer in time, for example because its scripts are frozen. */
+async function within<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms.`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Playwright appends a multi-line call log to its errors; only the first line is useful. */
@@ -58,7 +96,7 @@ function launchFailure(error: unknown): ViewevError {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("Executable doesn't exist")) {
     return new ViewevError(
-      'Chromium is not installed for Playwright. Run: npx playwright-core install chromium',
+      'Chromium is not installed for Playwright. Run: npx viewev install (or yarn viewev install)',
       ExitCode.ExecutionError,
       { cause: error },
     );
@@ -105,8 +143,17 @@ class PlaywrightSession implements CaptureSession {
           timeout: request.timeoutMs,
         });
       }
-      await page.evaluate(WAIT_FOR_FONTS);
-      await page.evaluate(WAIT_FOR_IMAGES);
+      const settleTimeoutMs = request.timeoutMs + PAGE_RESPONSE_GRACE_MS;
+      await within(
+        page.evaluate(waitForFonts(request.timeoutMs)),
+        settleTimeoutMs,
+        'Waiting for fonts',
+      );
+      await within(
+        page.evaluate(waitForImages(request.timeoutMs)),
+        settleTimeoutMs,
+        'Waiting for images',
+      );
       const png = await this.stableScreenshot(page, request, (next) => {
         phase = next;
       });

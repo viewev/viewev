@@ -20,6 +20,17 @@ afterEach(async () => {
   directory = undefined;
 });
 
+async function createRepository(): Promise<string> {
+  const repository = await mkdtemp(path.join(tmpdir(), 'viewev-worktree-test-'));
+  await git(repository, 'init', '-b', 'main');
+  await git(repository, 'config', 'user.email', 'viewev@example.test');
+  await git(repository, 'config', 'user.name', 'Viewev Test');
+  await writeFile(path.join(repository, 'value.txt'), 'base');
+  await git(repository, 'add', 'value.txt');
+  await git(repository, 'commit', '-m', 'base');
+  return repository;
+}
+
 describe('temporary Git references', () => {
   it('checks out an immutable ref and removes the worktree on close', async () => {
     directory = await mkdtemp(path.join(tmpdir(), 'viewev-worktree-test-'));
@@ -36,6 +47,29 @@ describe('temporary Git references', () => {
     await worktree.close();
     expect(await git(directory, 'worktree', 'list', '--porcelain')).not.toContain(
       worktree.directory,
+    );
+  });
+
+  it('does not leave signal handlers behind once the worktree is closed', async () => {
+    directory = await createRepository();
+    const before = [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];
+
+    const worktree = await createGitWorktree(directory, 'main');
+    expect([process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')]).toEqual([
+      (before[0] ?? 0) + 1,
+      (before[1] ?? 0) + 1,
+    ]);
+    await worktree.close();
+    await worktree.close();
+
+    expect([process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')]).toEqual(before);
+  });
+
+  it('never treats a ref that looks like an option as one', async () => {
+    directory = await createRepository();
+
+    await expect(createGitWorktree(directory, '--help')).rejects.toThrow(
+      'Could not resolve comparison ref',
     );
   });
 

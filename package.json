@@ -3,6 +3,18 @@
   "version": "0.1.0-beta.5",
   "description": "Visual evaluation for the web. Open-source visual regression testing for web interfaces.",
   "license": "MIT",
+  "homepage": "https://github.com/viewev/viewev#readme",
+  "bugs": {
+    "url": "https://github.com/viewev/viewev/issues"
+  },
+  "keywords": [
+    "visual-regression",
+    "visual-testing",
+    "screenshot-testing",
+    "storybook",
+    "playwright",
+    "cli"
+  ],
   "type": "module",
   "engines": {
     "node": ">=20"

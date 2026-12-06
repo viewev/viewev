@@ -1,7 +1,8 @@
 import { mkdtemp, rm } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { ConfigError } from '../shared/errors.js';
 
@@ -47,7 +48,12 @@ export async function createGitWorktree(cwd: string, ref: string): Promise<GitWo
   const refs = [ref, `refs/remotes/origin/${ref}`, `origin/${ref}`];
   for (const candidate of [...new Set(refs)]) {
     try {
-      commit = await git(root, ['rev-parse', '--verify', `${candidate}^{commit}`]);
+      commit = await git(root, [
+        'rev-parse',
+        '--verify',
+        '--end-of-options',
+        `${candidate}^{commit}`,
+      ]);
       break;
     } catch (error) {
       lastResolutionError = error;
@@ -67,6 +73,31 @@ export async function createGitWorktree(cwd: string, ref: string): Promise<GitWo
     throw new ConfigError(`Could not create a temporary checkout of "${ref}".`, { cause: error });
   }
 
+  // Ctrl+C or a CI cancellation skips `finally` blocks, which would leave the checkout and its
+  // Git worktree entry behind. Clean up synchronously, then let the signal take its default effect.
+  const SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+  const onSignal = (signal: NodeJS.Signals): void => {
+    removeSignalHandlers();
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', directory], {
+        cwd: root,
+        stdio: 'ignore',
+      });
+    } catch {
+      // Fall through: the directory is removed below and `git worktree prune` can tidy up later.
+    }
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch {
+      // Nothing more can be done while the process is being terminated.
+    }
+    process.kill(process.pid, signal);
+  };
+  function removeSignalHandlers(): void {
+    for (const signal of SIGNALS) process.removeListener(signal, onSignal);
+  }
+  for (const signal of SIGNALS) process.on(signal, onSignal);
+
   let closed = false;
   return {
     repoRoot: root,
@@ -75,6 +106,7 @@ export async function createGitWorktree(cwd: string, ref: string): Promise<GitWo
     close: async () => {
       if (closed) return;
       closed = true;
+      removeSignalHandlers();
       try {
         await git(root, ['worktree', 'remove', '--force', directory]);
       } finally {

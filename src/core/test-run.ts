@@ -13,6 +13,7 @@ import type {
   ScenarioOutcome,
   ScenarioResult,
   ReferenceInfo,
+  RunPolicy,
   SelectionInfo,
 } from './result.js';
 
@@ -41,6 +42,8 @@ export interface TestRunOptions {
   readonly selection?: SelectionInfo;
   /** Set when the baselines were captured from a target branch for this run only. */
   readonly reference?: ReferenceInfo;
+  /** Recorded in the result so reports can say which differences fail the run. */
+  readonly policy?: RunPolicy;
   readonly onResult?: (result: ScenarioResult) => void;
 }
 
@@ -215,6 +218,7 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
     obsolete,
     ...(deps.proposed !== undefined ? { removed } : {}),
     ...(options.selection !== undefined ? { selection: options.selection } : {}),
+    ...(options.policy !== undefined ? { policy: options.policy } : {}),
     ...(warnings.size > 0 ? { warnings: [...warnings] } : {}),
   };
 }

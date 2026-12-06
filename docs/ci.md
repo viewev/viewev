@@ -46,11 +46,11 @@ jobs:
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.60.0-noble
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the target branch ref and merge base must be present
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: yarn
@@ -70,6 +70,11 @@ jobs:
           path: .viewev/report
 ```
 
+The container image tag must match the exact `playwright-core` version Viewev pins (`1.60.0`), so
+it ships the Chromium build Viewev expects. Update the tag whenever you upgrade Viewev to a
+release that changes that pin. Outside a container, install Chromium with
+`yarn viewev install --with-deps` (or `npx viewev install --with-deps`).
+
 The PR capture runs with read-only permissions and no secrets. The target branch's build commands
 also run inside this job, so they must not need secrets. Use `pull_request`; do not combine
 `pull_request_target` with a checkout or build of PR code.
@@ -80,6 +85,29 @@ receives the changed files, both scenario lists, and both repository roots. View
 scenarios when source mapping is incomplete or a changed file cannot be mapped. The HTML report
 and GitHub job summary show the target ref, selected scenarios, regressions and
 expected/actual/diff images. New and removed stories are listed separately.
+
+## Intentional visual changes
+
+A branch comparison fails (exit code `1`) for every pixel or size difference, every new story and,
+unless `baselines.failOnObsolete` is `false`, every removed story. Viewev does not yet have a
+built-in way to accept an intentional change, so a pull request that deliberately changes the UI
+stays red until it is merged.
+
+Until that exists, choose one of these in your own workflow:
+
+- Keep the visual job but do not make it a required status check, and have reviewers read the
+  hosted report before approving.
+- Set `baselines.failOnObsolete: false` if removing stories should not fail the check. New
+  stories always fail.
+- Gate the job on a reviewer-applied label (for example skip the job, or ignore its result, when
+  the label `visual-approved` is present).
+
+A story that fails to capture on the target branch aborts the run with exit code `2` and blocks
+every pull request until it is fixed, so keep the target branch's Storybook healthy and use the
+`viewev-skip` tag there for stories that cannot be captured.
+
+The `viewev/report` commit status in the Pages example always reports `success` and carries the
+summary in its description, so it does not block merging; the visual job itself is what fails.
 
 ## Host pull request reports on GitHub Pages
 
@@ -98,8 +126,12 @@ report URLs and retention lifecycle.
    creates the `gh-pages` branch even before Pages hosting is enabled.
 4. In **Settings → Pages → Build and deployment**, choose **Deploy from a branch**, then select
    `gh-pages` and `/ (root)`.
-5. Optionally define repository variables `VIEWEV_REPORT_REF` (a Viewev tag or commit to use as the
-   trusted report renderer) and `VIEWEV_PAGES_URL` (the Pages site URL, without a trailing slash).
+5. Define repository variables `VIEWEV_REPORT_REF` and, optionally, `VIEWEV_PAGES_URL`.
+   `VIEWEV_REPORT_REF` is the Viewev tag or commit used as the trusted report renderer. Always set
+   it to a released tag or a full commit SHA. If it is unset, the workflow falls back to the
+   moving `main` branch of `viewev/viewev` and runs whatever code is there with `contents: write`
+   and `pull-requests: write` permissions. `VIEWEV_PAGES_URL` is the Pages site URL, without a
+   trailing slash.
 
 ### Example Pages workflow
 

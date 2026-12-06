@@ -112,6 +112,27 @@ describe('renderReportHtml', () => {
     expect(html).toContain('class="compare-pair"');
   });
 
+  it('does not offer a blink view', () => {
+    expect(html).not.toMatch(/blink/i);
+  });
+
+  it('offers zoom, pan and opacity controls in the difference view', () => {
+    expect(html).toContain('class="difference-view"');
+    expect(html).toContain('data-zoom="in"');
+    expect(html).toContain('data-zoom="out"');
+    expect(html).toContain('data-zoom="fit"');
+    expect(html).toContain('data-zoom="actual"');
+    expect(html).toContain('class="zoom-slider"');
+    expect(html).toContain('class="opacity-slider"');
+    expect(html).toContain('data-under-value="expected"');
+    expect(html).toContain('class="diff-overlay"');
+  });
+
+  it('only renders the difference viewer for scenarios that have a difference image', () => {
+    expect(html.match(/class="difference-view"/g)).toHaveLength(1);
+    expect(html.match(/data-view="difference"/g)).toHaveLength(1);
+  });
+
   it('shows what changed for a dimension regression, without a difference image', () => {
     expect(html).toContain('Size changed from 10 × 10 to 10 × 14');
     expect(html).toContain('src="artifacts/c--resized.expected.png"');

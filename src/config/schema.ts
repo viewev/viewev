@@ -127,7 +127,11 @@ const referenceCommandSchema = z
   .object({
     /** Executable to run in the temporary target-branch checkout. */
     command: z.string().min(1),
-    /** Arguments are passed without shell interpolation. */
+    /**
+     * Arguments are passed as an array, never joined into a command string. On Windows the command
+     * runs through cmd.exe so .cmd shims such as npm and yarn work; avoid shell metacharacters in
+     * arguments there.
+     */
     args: z.array(z.string()).default([]),
   })
   .strict();
@@ -140,6 +144,16 @@ const referenceSchema = z
     baseRef: z.string().min(1).default('origin/main'),
     /** Install and build steps that make the target ref's configured provider available. */
     build: z.array(referenceCommandSchema).min(1),
+    /**
+     * Fail the run for stories that exist now but not on the target ref. Off by default: a new
+     * story has nothing to be compared with, so it is reported but cannot be a regression.
+     */
+    failOnNew: z.boolean().default(false),
+    /**
+     * Fail the run for stories that exist on the target ref but have been removed. Off by default
+     * for the same reason: there is nothing left to compare.
+     */
+    failOnRemoved: z.boolean().default(false),
   })
   .strict()
   .optional();

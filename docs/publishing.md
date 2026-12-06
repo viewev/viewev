@@ -20,16 +20,18 @@ successful publish within two days of being created.
 
 ## Release a version
 
-Update `version` in `package.json` and the root `package-lock.json`, commit that change, and push a
-matching `v` tag. The workflow stops if the tag and package versions differ.
+Update `version` in `package.json` and the root `package-lock.json`, commit that change, merge it
+to `main`, and push a matching `v` tag. The workflow stops if the tag and package versions differ
+or if the tagged commit is not on `main`.
 
 ```bash
-git tag v0.1.0-beta.1
-git push origin v0.1.0-beta.1
+git tag v0.1.0-beta.6
+git push origin v0.1.0-beta.6
 ```
 
-Prerelease identifiers determine the npm dist-tag: `0.1.0-beta.1` publishes as `beta`,
+Prerelease identifiers determine the npm dist-tag: `0.1.0-beta.6` publishes as `beta`,
 `0.1.0-rc.1` as `rc`, and stable versions publish as `latest`. For example, users can install the
-beta with `npm install viewev@beta`.
+beta with `npm install viewev@beta`. Move the `Unreleased` entries in `CHANGELOG.md` under the new
+version before tagging.
 
 The workflow runs only in `viewev/viewev`. Fork tags cannot publish the package.

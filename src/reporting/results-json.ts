@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { summarize } from '../core/result.js';
 import type {
   ReferenceInfo,
+  RunPolicy,
   RunResult,
   RunSummary,
   ScenarioOutcome,
@@ -125,6 +126,10 @@ const resultsFileSchema = z
     durationMs: nonNegativeInt,
     environment: environmentSchema.optional(),
     reference: z.object({ ref: z.string(), commit: z.string() }).strict().optional(),
+    policy: z
+      .object({ failOnMissing: z.boolean(), failOnObsolete: z.boolean() })
+      .strict()
+      .optional(),
     summary: z
       .object({
         total: nonNegativeInt,
@@ -198,6 +203,8 @@ export interface ResultsFile {
   readonly removed: readonly string[];
   /** Present when impact analysis chose the scenarios. */
   readonly selection?: SelectionInfo;
+  /** Which differences fail the run; absent in files written by older versions (all fail). */
+  readonly policy?: RunPolicy;
 }
 
 /** Validates JSON before it is used to render HTML, especially when supplied by an untrusted PR. */
@@ -236,6 +243,7 @@ export function toResultsFile(result: RunResult): ResultsFile {
     obsolete: result.obsolete,
     removed: result.removed ?? [],
     ...(result.selection !== undefined ? { selection: result.selection } : {}),
+    ...(result.policy !== undefined ? { policy: result.policy } : {}),
   };
 }
 

@@ -20,7 +20,7 @@ the source of truth for those boundaries and for the decisions behind them.
 src/
   cli/              commander wiring, output, exit codes. The composition root.
   config/           zod schema, loader, defineConfig
-  core/             lifecycle orchestration and the result model (interfaces only)
+  core/             lifecycle orchestration and the result model (depends on interfaces)
   scenarios/        VisualScenario, ScenarioProvider, validation
   adapters/storybook/   index.json -> scenarios, built-in static server
   impact/           changed-file analysis and Storybook dependency tracing
@@ -30,15 +30,23 @@ src/
   comparison/       pure image comparison with Pixelmatch
   baselines/        filesystem layout, metadata, environment checks
   reporting/        results.json, report artifacts and the static HTML report
+  ci/               GitHub job summary and pull request comment rendering
   shared/           errors and exit codes, size, environment info
 ```
 
-ESLint enforces the rules (`eslint.config.js`):
+ESLint enforces the rules it can express (`eslint.config.js`):
 
-- Only `src/browser/playwright` may import Playwright.
+- Only `src/browser/playwright` may import Playwright (every source file).
 - `core` imports interfaces only: no adapters, no Playwright implementation, no `pixelmatch` or
   `pngjs`, no `cli`.
-- Only `cli` wires concrete adapters and implementations together.
+- `scenarios`, `comparison`, `baselines`, `browser`, `config` and `shared` must not import adapters
+  or `cli`.
+- Only `cli` should wire concrete adapters and implementations together.
+
+Known deviation: `reference`, `impact`, `reporting` and `ci` are not covered by the last two
+rules yet. `reference/open.ts` imports the Storybook adapter and a type from `cli`, which ties the
+reference build to Storybook. Moving that wiring into `cli` (or behind the `ScenarioProvider`
+interface) and extending the lint rules to those folders is planned work.
 
 ## Scenario model
 
@@ -48,10 +56,11 @@ A scenario is a UI state Viewev can capture. Providers resolve everything provid
 - `id` is stable and independent of the URL or port. It is also a file name, so it is limited
   to lowercase letters, digits, `.`, `_`, `@` and `-`, and Windows reserved names are rejected.
 - `variant` holds extra axes such as a theme. It is part of the scenario identity and opaque
-  to the core. Variants are modelled now and implemented later.
+  to the core. See [Variants](#variants).
 - Storybook's `index.json` contains no story parameters, only ids, titles, import paths, types
-  and tags. Per-scenario options therefore come from config rules or Storybook tags, never from
-  story parameters.
+  and tags. Per-scenario options therefore must not come from story parameters. Today the only
+  per-scenario control is the `viewev-skip` tag; the scenario model can carry capture and
+  comparison overrides, but no configuration or tag sets them yet.
 
 ## Test lifecycle
 
@@ -74,9 +83,11 @@ clipped, and the capture result reports this so it can be surfaced as a warning.
 
 Determinism strategy (implemented in Phase 2): pinned Playwright and Chromium, fixed viewport and
 device scale factor, fixed locale, timezone, colour scheme and reduced motion, waiting for
-`document.fonts.ready` and the scenario's readiness selector, disabled animations and transitions,
-and repeated capture until two consecutive screenshots are identical. Dynamic content is handled
-by explicit configuration, never by hiding large areas.
+`document.fonts.ready`, images that can affect the viewport and the scenario's readiness selector,
+disabled animations and transitions, and repeated capture until two consecutive screenshots are
+identical. The font and image waits are bounded by `capture.timeoutMs`, and lazy images outside
+the viewport are not waited for. There is no masking or ignore-region feature yet: dynamic content
+must be made stable in the story itself.
 
 ## Comparison
 
@@ -85,8 +96,8 @@ by explicit configuration, never by hiding large areas.
   times the pixel count; more differing pixels than that fail the scenario. Anti-aliased pixels
   are counted.
 - A dimension mismatch is a failure, never a silent resize.
-- Defaults (`colorThreshold: 0.1`, `maxDiffPixels: 0`) are validated in Phase 2 by a
-  repeated-capture determinism test.
+- Defaults (`colorThreshold: 0.1`, `maxDiffPixels: 0`) are checked by the repeated-capture
+  determinism tests in `test/integration/capture.test.ts`.
 
 ## Baselines and target references
 
@@ -109,6 +120,13 @@ by explicit configuration, never by hiding large areas.
   store. The store is discarded after comparison. No baseline approval commit is part of PR flow.
 - Build commands are project configuration. Viewev does not choose a package manager or build
   tool. The Storybook output is located using `provider.staticDir` inside the reference worktree.
+  Commands are spawned with an argument array; on Windows they run through `cmd.exe` so `.cmd`
+  shims resolve, which means shell metacharacters in arguments are interpreted there.
+- Optional legacy baselines can be read from a Git ref (`baselines.baseRef` or `--base-ref`)
+  instead of the working tree; that path never writes to the repository.
+- The checkout is removed on normal exit and on `SIGINT` or `SIGTERM`. A process killed with
+  `SIGKILL` can leave a directory under the system temp folder and an entry that
+  `git worktree prune` clears.
 - Baselines are stored in plain Git. Git LFS is not used for now.
 
 ## Pull requests
@@ -125,7 +143,14 @@ all scenarios. Other providers can supply `impact.module` to map their own sourc
 Scenarios on both refs are captured and compared. New stories are shown as new because the target
 branch has no corresponding scenario. Removed stories are listed from the target branch inventory.
 Pixel and dimension differences fail the run and include expected, actual and diff images in the
-report.
+report. New stories fail the run too, and so do removed stories unless
+`baselines.failOnObsolete` is `false`. There is no built-in acceptance flow for intentional
+changes yet; see [ci.md](ci.md#intentional-visual-changes).
+
+A story that cannot be captured on the target branch aborts the whole run with exit code `2`,
+including a story that is already broken there, so one broken story on the target branch blocks
+every pull request until it is fixed or tagged `viewev-skip`. A story that cannot be captured on
+the pull request side is reported as an error for that scenario and also gives exit code `2`.
 
 CI security: tests run on `pull_request` with read-only permissions and no secrets. The target
 branch build runs in that same untrusted job, so it must not require secrets. `pull_request_target`
@@ -149,8 +174,8 @@ never knows what a variant means. Local baseline sidecars record the variant.
 | ------------------------------------------ | -------------------------------------------------- |
 | `commander`                                | CLI parsing                                        |
 | `zod`                                      | Validation of config, provider output and metadata |
-| `playwright-core` (Phase 2, exact version) | Browser automation, behind `ScreenshotCapturer`    |
-| `pixelmatch`, `pngjs` (Phase 3)            | Pixel comparison and PNG encode and decode         |
+| `playwright-core` (exact version)          | Browser automation, behind `ScreenshotCapturer`    |
+| `pixelmatch`, `pngjs`                      | Pixel comparison and PNG encode and decode         |
 
 Sharp is not used in v1: nothing in the MVP needs resizing.
 
