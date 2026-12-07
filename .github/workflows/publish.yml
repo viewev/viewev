@@ -60,9 +60,9 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
-      # npm trusted publishing requires npm 11.5.1+ and Node 22.14+.
-      - name: Install npm with trusted publishing support
-        run: npm install --global npm@11.5.1
+      # npm trusted publishing requires npm 11.5.1+ (and 11.15.0+ for staged publishing).
+      - name: Install npm with staged publishing support
+        run: npm install --global npm@11.21.3
 
       - name: Resolve the release version and npm dist-tag
         id: release
@@ -158,16 +158,27 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
+      # npm stage publish requires npm 11.15.0+ (Node 24.13.1 bundles npm 11.8.0).
+      - name: Install npm with staged publishing support
+        run: npm install --global npm@11.21.3
+
       - uses: actions/download-artifact@v4
         with:
           name: viewev-npm-package
           path: package
 
-      # This job only publishes the artifact after verification; test and build scripts never get OIDC access.
-      - name: Publish package
+      # This job only stages the artifact after verification; test and build scripts never get OIDC access.
+      - name: Stage package for npm release
         env:
           DIST_TAG: ${{ needs.verify-package.outputs.dist-tag }}
-        run: npm publish ./package/*.tgz --access public --tag "$DIST_TAG"
+          VERSION: ${{ needs.verify-package.outputs.version }}
+        run: |
+          npm stage publish ./package/*.tgz --access public --tag "$DIST_TAG"
+          {
+            echo "## Staged on npm: \`viewev@$VERSION\` (\`$DIST_TAG\`)"
+            echo ""
+            echo "Approve the staged package with 2FA on npmjs.com (**Staged Packages**) or run \`npm stage list\` / \`npm stage approve <stage-id>\` to make it live."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   record-release:
     needs: [verify-package, publish]
