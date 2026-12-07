@@ -170,12 +170,12 @@ never knows what a variant means. Local baseline sidecars record the variant.
 
 ## Dependencies
 
-| Dependency                                 | Why                                                |
-| ------------------------------------------ | -------------------------------------------------- |
-| `commander`                                | CLI parsing                                        |
-| `zod`                                      | Validation of config, provider output and metadata |
-| `playwright-core` (exact version)          | Browser automation, behind `ScreenshotCapturer`    |
-| `pixelmatch`, `pngjs`                      | Pixel comparison and PNG encode and decode         |
+| Dependency                        | Why                                                |
+| --------------------------------- | -------------------------------------------------- |
+| `commander`                       | CLI parsing                                        |
+| `zod`                             | Validation of config, provider output and metadata |
+| `playwright-core` (exact version) | Browser automation, behind `ScreenshotCapturer`    |
+| `pixelmatch`, `pngjs`             | Pixel comparison and PNG encode and decode         |
 
 Sharp is not used in v1: nothing in the MVP needs resizing.
 

@@ -1,8 +1,10 @@
 # Publishing to npm
 
-Viewev publishes automatically from version tags with npm's GitHub Actions trusted publishing
-(OIDC). The workflow runs format checks, lint, type checking, unit and browser integration tests,
-builds and packs the package, then publishes it with npm provenance. It does not use an npm token.
+Viewev publishes to npm with GitHub Actions trusted publishing (OIDC). The
+[Publish to npm](../../.github/workflows/publish.yml) workflow verifies the package (format checks,
+lint, type checking, unit and browser integration tests, build, CLI version check, and `npm pack`),
+publishes the packed tarball with npm provenance, and creates the matching Git tag and GitHub
+Release. It does not use an npm token.
 
 ## One-time npm setup
 
@@ -18,20 +20,38 @@ The verification job uses Node.js 22.14.0 and npm 11.5.1. The isolated publishin
 provenance automatically for eligible public packages. The trusted publisher must make its first
 successful publish within two days of being created.
 
-## Release a version
+## Option 1: Trigger a release from GitHub Actions (recommended)
 
-Update `version` in `package.json` and the root `package-lock.json`, commit that change, merge it
-to `main`, and push a matching `v` tag. The workflow stops if the tag and package versions differ
-or if the tagged commit is not on `main`.
+Before running the workflow, move the `Unreleased` entries in `CHANGELOG.md` under the new version
+heading on `main` (if needed).
+
+1. Open **Actions → Publish to npm → Run workflow** in `viewev/viewev`.
+2. Keep **Use workflow from** set to `main`.
+3. Enter the target semantic version in **Version to publish** (for example `0.1.0-beta.9` or
+   `0.1.0`; a leading `v` is stripped automatically).
+4. Start the workflow.
+
+The workflow verifies that the version is valid semver and not already tagged on GitHub or published
+on npm, updates `package.json` and `package-lock.json` for the build, runs the full test and
+browser suite, publishes the tarball to npm, commits the version bump back to `main`, pushes the
+`v<version>` tag, and creates the GitHub Release.
+
+## Option 2: Trigger a release by pushing a version tag
+
+Update `version` in `package.json` and the root `package-lock.json`, move the `Unreleased` entries
+in `CHANGELOG.md` under the new version, commit and merge to `main`, and push a matching `v` tag:
 
 ```bash
-git tag v0.1.0-beta.6
-git push origin v0.1.0-beta.6
+git tag v0.1.0-beta.9
+git push origin v0.1.0-beta.9
 ```
 
-Prerelease identifiers determine the npm dist-tag: `0.1.0-beta.6` publishes as `beta`,
-`0.1.0-rc.1` as `rc`, and stable versions publish as `latest`. For example, users can install the
-beta with `npm install viewev@beta`. Move the `Unreleased` entries in `CHANGELOG.md` under the new
-version before tagging.
+The workflow stops if the tag and package versions differ or if the tagged commit is not on `main`.
+
+## Dist-tags and access
+
+Prerelease identifiers determine the npm dist-tag: `0.1.0-beta.9` publishes as `beta`, `0.1.0-rc.1`
+as `rc`, and stable versions publish as `latest`. For example, users can install the beta with
+`npm install viewev@beta`. Non-`latest` releases are marked as pre-releases on GitHub Releases.
 
 The workflow runs only in `viewev/viewev`. Fork tags cannot publish the package.

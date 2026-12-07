@@ -51,6 +51,8 @@ describe('config schema', () => {
     expect(config.reference).toEqual({
       baseRef: 'origin/release',
       build: [{ command: 'yarn', args: ['install', '--immutable'] }],
+      failOnNew: false,
+      failOnRemoved: false,
     });
   });
 

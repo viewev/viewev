@@ -1,6 +1,12 @@
 name: Publish to npm
 
 on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to publish (e.g. 0.1.0-beta.9 or 0.1.0)'
+        required: true
+        type: string
   push:
     tags:
       - 'v*'
@@ -15,23 +21,37 @@ concurrency:
 jobs:
   verify-package:
     if: github.repository == 'viewev/viewev'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
     outputs:
       dist-tag: ${{ steps.release.outputs.dist_tag }}
+      version: ${{ steps.release.outputs.version }}
+      source-sha: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Require the tagged commit to be on main
+      - name: Require the release commit to be on main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag ${GITHUB_REF_NAME} points at a commit that is not on main"
-            exit 1
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "$REF" != "refs/heads/main" ]; then
+              echo "::error::Manual releases must be run from main (got $REF)"
+              exit 1
+            fi
+          else
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::Tag $REF_NAME points at a commit that is not on main"
+              exit 1
+            fi
           fi
 
       - uses: actions/setup-node@v7
@@ -40,28 +60,56 @@ jobs:
           registry-url: https://registry.npmjs.org
           package-manager-cache: false
 
-      - name: Validate the version tag and choose the npm dist-tag
+      # npm trusted publishing requires npm 11.5.1+ and Node 22.14+.
+      - name: Install npm with trusted publishing support
+        run: npm install --global npm@11.5.1
+
+      - name: Resolve the release version and npm dist-tag
         id: release
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ inputs.version }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          package_version="$(node -p "require('./package.json').version")"
-          tag_version="${RELEASE_TAG#v}"
-          if [ "$package_version" != "$tag_version" ]; then
-            echo "::error::Tag $RELEASE_TAG does not match package version $package_version"
-            exit 1
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            trimmed="$(printf '%s' "$INPUT_VERSION" | tr -d '[:space:]')"
+            target_version="${trimmed#v}"
+            if ! printf '%s\n' "$target_version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'; then
+              echo "::error::Invalid semantic version: '$INPUT_VERSION'"
+              exit 1
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/v$target_version" >/dev/null 2>&1; then
+              echo "::error::Tag v$target_version already exists on origin"
+              exit 1
+            fi
+            if npm view "viewev@$target_version" version >/dev/null 2>&1; then
+              echo "::error::viewev@$target_version is already published on npm"
+              exit 1
+            fi
+            current_version="$(node -p "require('./package.json').version")"
+            if [ "$current_version" != "$target_version" ]; then
+              npm version "$target_version" --no-git-tag-version
+            fi
+          else
+            package_version="$(node -p "require('./package.json').version")"
+            tag_version="${RELEASE_TAG#v}"
+            if [ "$package_version" != "$tag_version" ]; then
+              echo "::error::Tag $RELEASE_TAG does not match package version $package_version"
+              exit 1
+            fi
+            target_version="$package_version"
           fi
-          prerelease="${package_version#*-}"
-          if [ "$prerelease" = "$package_version" ]; then
+
+          core_and_pre="${target_version%%+*}"
+          prerelease="${core_and_pre#*-}"
+          if [ "$prerelease" = "$core_and_pre" ]; then
             dist_tag=latest
           else
             dist_tag="${prerelease%%.*}"
           fi
-          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-      # npm trusted publishing requires npm 11.5.1+ and Node 22.14+.
-      - name: Install npm with trusted publishing support
-        run: npm install --global npm@11.5.1
+          echo "version=$target_version" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
       - run: npm ci
       - run: npm run format:check
@@ -74,6 +122,16 @@ jobs:
 
       - run: npm run test:integration
       - run: npm run build
+      - name: Verify built CLI version
+        env:
+          TARGET_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          built_version="$(node dist/cli/bin.js --version)"
+          if [ "$built_version" != "$TARGET_VERSION" ]; then
+            echo "::error::Built CLI reported $built_version instead of $TARGET_VERSION"
+            exit 1
+          fi
+
       - name: Pack the verified package
         run: |
           mkdir -p "$RUNNER_TEMP/viewev-package"
@@ -89,7 +147,7 @@ jobs:
   publish:
     needs: verify-package
     if: github.repository == 'viewev/viewev'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       id-token: write
@@ -110,3 +168,66 @@ jobs:
         env:
           DIST_TAG: ${{ needs.verify-package.outputs.dist-tag }}
         run: npm publish ./package/*.tgz --access public --tag "$DIST_TAG"
+
+  record-release:
+    needs: [verify-package, publish]
+    if: github.repository == 'viewev/viewev'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          node-version: 22.14.0
+          package-manager-cache: false
+
+      - name: Commit version bump and push release tag
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          VERSION: ${{ needs.verify-package.outputs.version }}
+          SOURCE_SHA: ${{ needs.verify-package.outputs.source-sha }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          tag_target="$SOURCE_SHA"
+          current_version="$(node -p "require('./package.json').version")"
+          if [ "$current_version" != "$VERSION" ]; then
+            npm version "$VERSION" --no-git-tag-version
+            git add package.json package-lock.json
+            git commit -m "chore(release): v$VERSION"
+            if git pull --rebase origin main && git push origin HEAD:main; then
+              tag_target="$(git rev-parse HEAD)"
+            else
+              git rebase --abort >/dev/null 2>&1 || true
+              echo "::warning::Could not push version bump commit to main (for example due to branch protection). Tagging $SOURCE_SHA instead."
+            fi
+          fi
+
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null 2>&1; then
+            git tag -a "v$VERSION" "$tag_target" -m "Release v$VERSION"
+            git push origin "refs/tags/v$VERSION"
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify-package.outputs.version }}
+          DIST_TAG: ${{ needs.verify-package.outputs.dist-tag }}
+        run: |
+          tag="v$VERSION"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub release $tag already exists."
+            exit 0
+          fi
+          prerelease_flag=()
+          if [ "$DIST_TAG" != "latest" ]; then
+            prerelease_flag=(--prerelease)
+          fi
+          gh release create "$tag" --verify-tag --title "$tag" --generate-notes "${prerelease_flag[@]}"

@@ -35,8 +35,8 @@ On a fresh Linux machine, add `--with-deps` to install the system packages Chrom
 > **Status: early development (beta).** Pull request comparison can build and capture the target
 > branch on demand; see [docs/ci.md](docs/ci.md).
 
-Version tags publish automatically to npm after the release checks pass. See
-[docs/publishing.md](docs/publishing.md) to configure npm trusted publishing and publish a beta.
+Releases publish to npm via GitHub Actions with npm trusted publishing. See
+[docs/publishing.md](docs/publishing.md) to configure npm trusted publishing and run a release.
 
 ## Typical PR workflow
 
@@ -137,34 +137,34 @@ Everything except `provider` has a default. Unknown keys are rejected, so typos 
 
 ### Options
 
-| Option                          | Default                | Meaning                                                                                       |
-| ------------------------------- | ---------------------- | --------------------------------------------------------------------------------------------- |
-| `provider.type`                 | required               | `storybook` (the only provider today)                                                         |
-| `provider.staticDir`            | none                   | Built Storybook directory, relative to the config file. Required when `reference` is set      |
-| `provider.url`                  | none                   | URL of a running Storybook. Set exactly one of `staticDir` and `url`                          |
-| `include`, `exclude`            | `[]`                   | Glob patterns matched against scenario ids. Empty `include` means every scenario              |
-| `viewport`                      | `1280` x `720`         | Default viewport. Screenshots are always of the viewport, never the full page                 |
-| `variants`                      | `[]`                   | Extra renderings of every story; see [Variants](#variants)                                    |
-| `capture.deviceScaleFactor`     | `1`                    | Pixel density, up to `4`                                                                      |
-| `capture.locale`                | `en-US`                | Browser locale                                                                                |
-| `capture.timezoneId`            | `UTC`                  | Browser time zone                                                                             |
-| `capture.colorScheme`           | `light`                | `light` or `dark`                                                                             |
-| `capture.reducedMotion`         | `true`                 | Emulate `prefers-reduced-motion: reduce`                                                      |
-| `capture.disableAnimations`     | `true`                 | Finish and freeze CSS animations and transitions before capture                               |
-| `capture.timeoutMs`             | `30000`                | Per-scenario limit for navigation, readiness and waiting for fonts and images                 |
-| `comparison.colorThreshold`     | `0.1`                  | Per-pixel perceptual tolerance from `0` to `1`                                                |
-| `comparison.maxDiffPixels`      | `0`                    | Differing pixels allowed before a scenario fails                                              |
-| `comparison.maxDiffRatio`       | none                   | Allowed fraction of differing pixels; the larger of the two limits applies                    |
-| `concurrency`                   | `4`                    | Scenarios captured in parallel, `1` to `32`                                                   |
-| `report.dir`                    | `.viewev/report`       | Where `results.json` and the HTML report are written                                          |
-| `reference.baseRef`             | `origin/main`          | Target ref outside GitHub pull requests; `GITHUB_BASE_REF` takes precedence in them           |
-| `reference.build`               | required with `reference` | Ordered `{ command, args }` steps that install and build the target branch's Storybook      |
-| `impact.module`, `impact.baseRef` | none, `origin/main`  | Custom impact analysis for non-Storybook providers; see [docs/impact.md](docs/impact.md)      |
-| `baselines.dir`                 | `.viewev/baselines`    | Legacy image baselines                                                                        |
-| `baselines.baseRef`             | none                   | Legacy mode: Git ref to read committed baselines from                                         |
-| `baselines.failOnObsolete`      | `true`                 | Fail on baselines without a scenario, and on stories removed since the target branch          |
-| `baselines.strictEnvironment`   | `false`                | Legacy mode: fail instead of warn when baselines come from another Chromium or OS             |
-| `browser.engine`                | `chromium`             | The only engine today                                                                         |
+| Option                            | Default                   | Meaning                                                                                  |
+| --------------------------------- | ------------------------- | ---------------------------------------------------------------------------------------- |
+| `provider.type`                   | required                  | `storybook` (the only provider today)                                                    |
+| `provider.staticDir`              | none                      | Built Storybook directory, relative to the config file. Required when `reference` is set |
+| `provider.url`                    | none                      | URL of a running Storybook. Set exactly one of `staticDir` and `url`                     |
+| `include`, `exclude`              | `[]`                      | Glob patterns matched against scenario ids. Empty `include` means every scenario         |
+| `viewport`                        | `1280` x `720`            | Default viewport. Screenshots are always of the viewport, never the full page            |
+| `variants`                        | `[]`                      | Extra renderings of every story; see [Variants](#variants)                               |
+| `capture.deviceScaleFactor`       | `1`                       | Pixel density, up to `4`                                                                 |
+| `capture.locale`                  | `en-US`                   | Browser locale                                                                           |
+| `capture.timezoneId`              | `UTC`                     | Browser time zone                                                                        |
+| `capture.colorScheme`             | `light`                   | `light` or `dark`                                                                        |
+| `capture.reducedMotion`           | `true`                    | Emulate `prefers-reduced-motion: reduce`                                                 |
+| `capture.disableAnimations`       | `true`                    | Finish and freeze CSS animations and transitions before capture                          |
+| `capture.timeoutMs`               | `30000`                   | Per-scenario limit for navigation, readiness and waiting for fonts and images            |
+| `comparison.colorThreshold`       | `0.1`                     | Per-pixel perceptual tolerance from `0` to `1`                                           |
+| `comparison.maxDiffPixels`        | `0`                       | Differing pixels allowed before a scenario fails                                         |
+| `comparison.maxDiffRatio`         | none                      | Allowed fraction of differing pixels; the larger of the two limits applies               |
+| `concurrency`                     | `4`                       | Scenarios captured in parallel, `1` to `32`                                              |
+| `report.dir`                      | `.viewev/report`          | Where `results.json` and the HTML report are written                                     |
+| `reference.baseRef`               | `origin/main`             | Target ref outside GitHub pull requests; `GITHUB_BASE_REF` takes precedence in them      |
+| `reference.build`                 | required with `reference` | Ordered `{ command, args }` steps that install and build the target branch's Storybook   |
+| `impact.module`, `impact.baseRef` | none, `origin/main`       | Custom impact analysis for non-Storybook providers; see [docs/impact.md](docs/impact.md) |
+| `baselines.dir`                   | `.viewev/baselines`       | Legacy image baselines                                                                   |
+| `baselines.baseRef`               | none                      | Legacy mode: Git ref to read committed baselines from                                    |
+| `baselines.failOnObsolete`        | `true`                    | Fail on baselines without a scenario, and on stories removed since the target branch     |
+| `baselines.strictEnvironment`     | `false`                   | Legacy mode: fail instead of warn when baselines come from another Chromium or OS        |
+| `browser.engine`                  | `chromium`                | The only engine today                                                                    |
 
 For per-pull-request GitHub Pages reports with automatic cleanup after a PR closes, see
 [the GitHub Actions guide](docs/ci.md#host-pull-request-reports-on-github-pages).

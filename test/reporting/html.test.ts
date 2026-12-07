@@ -119,9 +119,9 @@ describe('renderReportHtml', () => {
       section.indexOf('class="difference-view"'),
     );
 
-    expect(pair.match(/class="diff-highlight" src="artifacts\/b--changed\.diff\.png"/g)).toHaveLength(
-      2,
-    );
+    expect(
+      pair.match(/class="diff-highlight" src="artifacts\/b--changed\.diff\.png"/g),
+    ).toHaveLength(2);
     expect(html).toContain('data-highlight="on"');
     expect(html).toContain('data-highlight-toggle');
     expect(html).toContain('<filter id="viewev-highlight"');
@@ -134,7 +134,7 @@ describe('renderReportHtml', () => {
   });
 
   it('does not offer a blink view', () => {
-    expect(html).not.toMatch(/blink/i);
+    expect(html.replace(/BlinkMacSystemFont/g, '')).not.toMatch(/blink/i);
   });
 
   it('offers zoom, pan and opacity controls in the difference view', () => {
