@@ -112,6 +112,27 @@ describe('renderReportHtml', () => {
     expect(html).toContain('class="compare-pair"');
   });
 
+  it('highlights only the differing pixels on both side-by-side screenshots', () => {
+    const section = html.slice(html.indexOf('data-scenario="b--changed"'));
+    const pair = section.slice(
+      section.indexOf('class="compare-pair"'),
+      section.indexOf('class="difference-view"'),
+    );
+
+    expect(pair.match(/class="diff-highlight" src="artifacts\/b--changed\.diff\.png"/g)).toHaveLength(
+      2,
+    );
+    expect(html).toContain('data-highlight="on"');
+    expect(html).toContain('data-highlight-toggle');
+    expect(html).toContain('<filter id="viewev-highlight"');
+    expect(html).toMatch(/\.diff-highlight\{[^}]*filter:url\(#viewev-highlight\)/);
+  });
+
+  it('does not highlight scenarios without a difference image', () => {
+    expect(html.match(/class="diff-highlight"/g)).toHaveLength(2);
+    expect(html.match(/class="highlight-toggle"/g)).toHaveLength(1);
+  });
+
   it('does not offer a blink view', () => {
     expect(html).not.toMatch(/blink/i);
   });

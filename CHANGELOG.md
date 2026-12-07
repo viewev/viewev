@@ -7,6 +7,8 @@ Releases before this file existed are not itemised; see the Git history.
 
 ### Added
 
+- The report's side-by-side view highlights the pixels that differ in translucent yellow on both screenshots, so a change is visible at a glance. The "Highlight changes" button (or `H`) turns
+  it off and on.
 - The report's Difference view can zoom (buttons, slider, Ctrl or ⌘ + scroll, fit and actual-size
   shortcuts), pan by dragging, and fade the difference layer with an opacity slider. The
   difference can be laid over the pull request screenshot, the base screenshot or no screenshot.

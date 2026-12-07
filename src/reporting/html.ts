@@ -38,14 +38,28 @@ function safeImagePath(source: string | undefined): string | undefined {
   return source;
 }
 
-function imagePanel(label: string, source: string | undefined, id: string): string {
+/**
+ * A screenshot panel. When a difference image is given, it is stacked on the screenshot as a
+ * translucent yellow highlight of only the pixels that differ (see the `viewev-highlight` filter).
+ */
+function imagePanel(
+  label: string,
+  source: string | undefined,
+  id: string,
+  highlight?: string,
+): string {
   const image = safeImagePath(source);
   if (image === undefined) return '';
   const alt = `${label} screenshot of ${id}`;
+  const overlay = safeImagePath(highlight);
+  const highlightImage =
+    overlay === undefined
+      ? ''
+      : `<img class="diff-highlight" src="${e(overlay)}" loading="lazy" alt="" aria-hidden="true" draggable="false">`;
   return (
     `<figure class="image-panel"><figcaption>${e(label)}</figcaption>` +
     `<a class="image-link" href="${e(image)}" target="_blank" rel="noopener" title="Open full size in a new tab">` +
-    `<img src="${e(image)}" loading="lazy" alt="${e(alt)}"></a></figure>`
+    `<span class="image-stack"><img src="${e(image)}" loading="lazy" alt="${e(alt)}">${highlightImage}</span></a></figure>`
   );
 }
 
@@ -173,14 +187,16 @@ function comparison(scenario: ScenarioEntry, hasReference: boolean): string {
   if (expectedImage !== undefined && actualImage !== undefined) {
     const buttons =
       diffImage !== undefined
-        ? '<div class="compare-tools segmented" role="group" aria-label="Comparison view">' +
+        ? '<div class="compare-bar"><div class="compare-tools segmented" role="group" aria-label="Comparison view">' +
           '<button type="button" data-view="side-by-side" aria-pressed="true" title="Side by side (S)">Side by side</button>' +
-          '<button type="button" data-view="difference" aria-pressed="false" title="Difference (D)">Difference</button></div>'
+          '<button type="button" data-view="difference" aria-pressed="false" title="Difference (D)">Difference</button></div>' +
+          '<button type="button" class="highlight-toggle" data-highlight-toggle aria-pressed="true" title="Highlight differences in the side-by-side view (H)">' +
+          '<span class="swatch" aria-hidden="true"></span>Highlight changes</button></div>'
         : '';
     return (
-      `${buttons}<div class="comparison" data-view="side-by-side">` +
-      `<div class="compare-pair">${imagePanel(baseLabel, expectedImage, id)}` +
-      `${imagePanel('Pull request', actualImage, id)}</div>` +
+      `${buttons}<div class="comparison" data-view="side-by-side" data-highlight="on">` +
+      `<div class="compare-pair">${imagePanel(baseLabel, expectedImage, id, diffImage)}` +
+      `${imagePanel('Pull request', actualImage, id, diffImage)}</div>` +
       (diffImage !== undefined
         ? differenceView(baseLabel, expectedImage, actualImage, diffImage, id)
         : '') +
@@ -306,7 +322,11 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--l
 .badge.passed{background:var(--ok)}
 .badge.changed{background:var(--info)}
 .badge.missing-baseline{background:var(--warn);color:#161616}
-.compare-tools{margin-bottom:12px}
+.compare-bar{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:12px}
+.highlight-toggle{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:6px 11px;font-size:12px;font-weight:500;line-height:1.4;transition:background .15s,border-color .15s}
+.highlight-toggle:hover{background:var(--surface-2)}
+.highlight-toggle[aria-pressed=true]{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,var(--surface));font-weight:600}
+.highlight-toggle .swatch{width:10px;height:10px;margin-right:7px;border-radius:2px;background:#ffd60a;opacity:.6;box-shadow:inset 0 0 0 1px #00000026}
 .compare-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .single-image{grid-template-columns:minmax(0,1fr)}
 .image-panel{min-width:0;margin:0;padding:6px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
@@ -314,6 +334,10 @@ kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--l
 .image-link,.diff-stage{background-color:var(--checker);background-image:linear-gradient(45deg,var(--checker-line) 25%,transparent 25%),linear-gradient(-45deg,var(--checker-line) 25%,transparent 25%),linear-gradient(45deg,transparent 75%,var(--checker-line) 75%),linear-gradient(-45deg,transparent 75%,var(--checker-line) 75%);background-size:18px 18px;background-position:0 0,0 9px,9px -9px,-9px 0}
 .image-link{display:flex;align-items:center;justify-content:center;min-height:220px;max-height:min(82vh,1400px);overflow:auto;border-radius:6px;cursor:zoom-in}
 .image-link img{display:block;width:100%;height:auto;max-height:min(82vh,1400px);object-fit:contain;object-position:top center}
+.image-stack{position:relative;display:block;width:100%}
+/* Only the differing pixels of the difference image are kept, tinted yellow and made translucent. */
+.image-link .diff-highlight{position:absolute;inset:0;height:100%;max-height:none;opacity:.5;pointer-events:none;filter:url(#viewev-highlight)}
+.comparison[data-highlight=off] .diff-highlight{display:none}
 
 /* Difference viewer */
 .difference-view{display:none}
@@ -366,7 +390,7 @@ input[type=range]{width:130px;height:20px;margin:0;background:transparent;accent
 @media(max-width:850px){.topbar{align-items:flex-start;flex-direction:column;gap:8px}.topbar-actions{width:100%;justify-content:flex-start}.report,.report[data-layout=wide]{grid-template-columns:1fr}.sidebar{position:relative;top:auto;height:auto;max-height:38vh;border-right:0;border-bottom:1px solid var(--line)}.sidebar-top{top:-14px}.scenario-list{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}.workspace{padding:10px}.image-link,.image-link img{max-height:76vh}.shortcuts{top:10px}}
 @media(max-width:560px){.compare-pair{grid-template-columns:1fr}.scenario-heading{align-items:flex-start;flex-direction:column;gap:5px}.scenario-summary{text-align:left}.summary-counts{gap:4px}.count{padding:3px 8px}.workspace{padding:12px}.image-link{min-height:120px}.help-toggle{display:none}input[type=range]{width:96px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-@media print{.topbar,.sidebar,.compare-tools,.diff-toolbar,.shortcuts{display:none!important}.report{display:block}}
+@media print{.topbar,.sidebar,.compare-bar,.compare-tools,.diff-toolbar,.shortcuts{display:none!important}.report{display:block}}
 `;
 
 const SCRIPT = `
@@ -400,6 +424,20 @@ const SCRIPT = `
   }
   var savedTheme = read('viewev-theme');
   applyTheme(THEMES.indexOf(savedTheme) >= 0 ? savedTheme : 'auto');
+
+  /* Highlight of the differing pixels in the side-by-side view */
+  var highlight = read('viewev-highlight') !== 'off';
+  function applyHighlight(on) {
+    highlight = on;
+    document.querySelectorAll('.comparison').forEach(function (comparison) {
+      comparison.setAttribute('data-highlight', on ? 'on' : 'off');
+    });
+    document.querySelectorAll('[data-highlight-toggle]').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(on));
+    });
+    write('viewev-highlight', on ? 'on' : 'off');
+  }
+  applyHighlight(highlight);
 
   /* Scenario navigation */
   function visibleLinks() {
@@ -559,6 +597,7 @@ const SCRIPT = `
       return;
     }
     if (target.closest('.help-toggle')) { toggleShortcuts(); return; }
+    if (target.closest('[data-highlight-toggle]')) { applyHighlight(!highlight); return; }
     var scenarioLink = target.closest('.scenario-link');
     if (scenarioLink) { select(scenarioLink.getAttribute('data-id'), true); return; }
     var viewButton = target.closest('button[data-view]');
@@ -666,6 +705,7 @@ const SCRIPT = `
     if (key === 'Escape') { toggleShortcuts(false); return; }
     if (key === 'j' || key === 'k') { move(key === 'j' ? 1 : -1); return; }
     if (key === 's' || key === 'd') { setView(key === 'd' ? 'difference' : 'side-by-side'); return; }
+    if (key === 'h') { applyHighlight(!highlight); return; }
     var parts = activeDiff();
     if (!parts) return;
     if (key === '+' || key === '=') zoomTo(parts, currentScale(parts) * 1.25);
@@ -791,6 +831,7 @@ export function renderReportHtml(file: ResultsFile): string {
 <title>Viewev visual review</title><style>${STYLE}${filterRules()}</style>
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute"><filter id="viewev-highlight" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 0.84  0 0 0 0 0.04  4 -4 0 0 0"/></filter></svg>
 <header class="topbar"><div class="brand"><svg class="mark" viewBox="70 270 890 480" aria-hidden="true" focusable="false"><defs><linearGradient id="viewev-check" x1=".35" y1=".9" x2=".9" y2=".1"><stop stop-color="#c51ce8"/><stop offset=".45" stop-color="#713cff"/><stop offset="1" stop-color="#0787f6"/></linearGradient></defs><path fill="#0c132d" fill-rule="evenodd" d="M414 287L481 290L543 309L603 345L656 394L655 400L597 455L543 407L500 385L444 374L390 380L367 388L328 410L210 509L333 615L444 733L443 738L410 737L372 730L340 719L302 699L222 633L88 513L88 507L95 499L293 331L353 300Z M420 417L449 419L475 432L496 457L505 488L502 518L486 548L465 565L436 574L407 571L381 557L364 537L353 501L356 472L370 445L392 426Z"/><path fill="url(#viewev-check)" d="M831 298L935 298L938 306L514 728L506 732L496 729L404 629L397 615L506 615L817 304Z"/></svg><div><h1>Viewev visual review</h1><div class="run-meta"><time datetime="${e(file.startedAt)}">${e(file.startedAt)}</time> · ${file.durationMs} ms${environment ? ` · ${environment}` : ''}${reference ? ` · ${reference}` : ''}</div></div></div>
 <div class="topbar-actions"><div class="summary-counts" aria-label="Run summary">${countPills}<span class="count total"><strong>${counts.all}</strong> Total</span></div><div class="nav-arrows"><button type="button" data-move="-1" aria-label="Previous scenario" title="Previous scenario (K)">←</button><span class="active-position" aria-live="polite"></span><button type="button" data-move="1" aria-label="Next scenario" title="Next scenario (J)">→</button></div><button class="layout-toggle" type="button" aria-controls="report-content" aria-pressed="false">Expand comparison</button><button class="theme-toggle" type="button" data-theme-value="auto" title="Switch between automatic, light and dark theme">Theme: Auto</button><button class="help-toggle" type="button" aria-expanded="false" aria-controls="shortcuts" title="Keyboard shortcuts (?)">Shortcuts</button></div></header>
 <div class="report" id="report-content" data-filter="all" data-layout="standard">
@@ -801,6 +842,7 @@ export function renderReportHtml(file: ResultsFile): string {
 <div class="shortcuts" id="shortcuts" role="dialog" aria-label="Keyboard shortcuts" hidden><h2>Keyboard shortcuts</h2><dl>
 <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Next / previous scenario</dd>
 <dt><kbd>S</kbd> <kbd>D</kbd></dt><dd>Side by side / Difference</dd>
+<dt><kbd>H</kbd></dt><dd>Highlight changes on / off</dd>
 <dt><kbd>+</kbd> <kbd>−</kbd></dt><dd>Zoom in / out</dd>
 <dt><kbd>0</kbd> <kbd>1</kbd></dt><dd>Fit / actual size</dd>
 <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Less / more difference opacity</dd>
