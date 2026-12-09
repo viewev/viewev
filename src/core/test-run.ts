@@ -6,6 +6,7 @@ import type { ViewevConfig } from '../config/schema.js';
 import type { ScenarioId, VisualScenario } from '../scenarios/model.js';
 import type { ArtifactWriter } from './artifacts.js';
 import { captureRequestFor } from './capture-settings.js';
+import { captureWithRetry } from './capture-retry.js';
 import { mapWithConcurrency } from './pool.js';
 import type {
   RunResult,
@@ -44,6 +45,12 @@ export interface TestRunOptions {
   readonly reference?: ReferenceInfo;
   /** Recorded in the result so reports can say which differences fail the run. */
   readonly policy?: RunPolicy;
+  /**
+   * Scenarios whose reference screenshot could not be captured from the target branch, with the
+   * reason. They have nothing to be compared with, so each is reported as an error of its own
+   * instead of the whole run stopping.
+   */
+  readonly referenceErrors?: ReadonlyMap<string, string>;
   readonly onResult?: (result: ScenarioResult) => void;
 }
 
@@ -78,7 +85,11 @@ async function evaluateScenario(
   scenario: VisualScenario,
   warnings: Set<string>,
 ): Promise<Evaluation> {
-  const captured = await deps.session.capture(captureRequestFor(scenario, config));
+  const captured = await captureWithRetry(
+    deps.session,
+    captureRequestFor(scenario, config),
+    config.capture.retries,
+  );
   if (!captured.ok) {
     return {
       outcome: {
@@ -185,7 +196,18 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
     options.config.concurrency,
     async (scenario): Promise<ScenarioResult> => {
       const started = Date.now();
-      const { outcome, clipped } = await evaluateScenario(deps, options.config, scenario, warnings);
+      const unavailable = options.referenceErrors?.get(scenario.id);
+      const { outcome, clipped }: Evaluation =
+        unavailable !== undefined
+          ? {
+              outcome: errorOutcome(
+                'baseline',
+                new Error(
+                  `The target-branch capture failed, so there is nothing to compare with: ${unavailable}`,
+                ),
+              ),
+            }
+          : await evaluateScenario(deps, options.config, scenario, warnings);
       const result: ScenarioResult = {
         scenario,
         outcome,
@@ -196,6 +218,17 @@ export async function runTest(deps: TestRunDeps, options: TestRunOptions): Promi
       return result;
     },
   );
+
+  // A target-branch capture that failed for a scenario this branch no longer has cannot affect
+  // any comparison, but it is not silently dropped.
+  const run = new Set<string>(options.scenarios.map((scenario) => scenario.id));
+  for (const [id, message] of options.referenceErrors ?? []) {
+    if (!run.has(id)) {
+      warnings.add(
+        `The target-branch capture of "${id}" failed and this scenario was not compared: ${message}`,
+      );
+    }
+  }
 
   const known = new Set<string>(options.discoveredIds);
   const withoutScenario = (await deps.store.list()).filter((id) => !known.has(id));

@@ -66,28 +66,32 @@ viewev baseline prune [--yes]                # list or delete baselines with no 
 viewev report                                # render the HTML report again from the last run
 viewev report --from <dir> --to <dir> [--url <url> --github-summary <file>]
                                              # render a downloaded report artifact for publishing
-viewev doctor                                # check Node.js, config, Chromium and Storybook
+viewev doctor                                # check Node.js, config, Chromium, Storybook and the target ref
 viewev install [--with-deps]                 # install the matching Chromium build
 viewev capture --out <dir>                   # capture screenshots only (debugging aid)
 ```
 
 When `reference` is configured, `viewev test` creates a disposable checkout of the target branch,
 runs its configured build commands, captures affected scenarios from that branch and compares
-them with the current UI. Reference images live in memory for that run and are never committed.
+them with the current UI. Reference images are written to a temporary folder inside that checkout,
+deleted with it, and never committed.
 Viewev writes a self-contained HTML report to
 `.viewev/report/index.html` (a searchable scenario list with large side-by-side comparison, a
 difference view, and status filters) plus `results.json`; both are ready to upload as CI artifacts.
 Exit codes:
 
 - `0`: passed.
-- `1`: visual failures. In a branch comparison these are pixel or size differences, scenarios that
-  have no matching scenario on the target branch (new stories), and, unless
-  `baselines.failOnObsolete` is `false`, stories removed since the target branch.
-- `2`: execution errors, for example a scenario that could not be captured. These take precedence
-  over `1`.
+- `1`: visual failures. In a branch comparison these are pixel or size differences, new stories
+  (no matching scenario on the target branch) unless `reference.failOnNew` is `false`, and removed
+  stories unless `reference.failOnRemoved` (which follows `baselines.failOnObsolete`) is `false`.
+- `2`: execution errors, for example a scenario that could not be captured (after the
+  `capture.retries` extra attempts), including one that could not be captured on the target
+  branch. Only that scenario is reported as an error; the others are still compared. These take
+  precedence over `1`.
 - `3`: configuration or usage errors.
 
-A branch comparison has no built-in way yet to accept an intentional change; see
+A branch comparison has no approval step in the CLI by design: a reviewer's approval of the pull
+request on GitHub is the approval of its visual changes. See
 [docs/ci.md](docs/ci.md#intentional-visual-changes).
 
 On GitHub Actions pull requests, Viewev uses `GITHUB_BASE_REF` automatically. The target ref must
@@ -110,9 +114,13 @@ export default defineConfig({
 });
 ```
 
-The `build` commands run from the target checkout root, in order. The Storybook output must be at
-the configured `provider.staticDir` path. On Windows the commands run through `cmd.exe` so `.cmd`
-shims such as `npm` and `yarn` work, so avoid shell metacharacters in their arguments. Storybook
+The `build` commands run from the target checkout root, in order. A step that runs longer than its
+`timeoutMs` (default 15 minutes) is stopped together with everything it started, and so is the
+current step when Viewev is cancelled with Ctrl+C or SIGTERM. The Storybook output must be at the
+configured `provider.staticDir` path. On Windows the commands run through `cmd.exe` so `.cmd` shims
+such as `npm` and `yarn` work. Viewev quotes every argument there and rejects one that contains a
+double quote, a percent sign or a line break, which `cmd.exe` would interpret; put such an argument
+in a script file instead. Storybook
 impact analysis follows story imports through JavaScript, TypeScript and stylesheets; changes it
 cannot map confidently run all scenarios.
 
@@ -152,6 +160,7 @@ Everything except `provider` has a default. Unknown keys are rejected, so typos 
 | `capture.reducedMotion`           | `true`                    | Emulate `prefers-reduced-motion: reduce`                                                 |
 | `capture.disableAnimations`       | `true`                    | Finish and freeze CSS animations and transitions before capture                          |
 | `capture.timeoutMs`               | `30000`                   | Per-scenario limit for navigation, readiness and waiting for fonts and images            |
+| `capture.retries`                 | `1`                       | Extra attempts when a capture fails to load or settle, `0` to `5`                        |
 | `comparison.colorThreshold`       | `0.1`                     | Per-pixel perceptual tolerance from `0` to `1`                                           |
 | `comparison.maxDiffPixels`        | `0`                       | Differing pixels allowed before a scenario fails                                         |
 | `comparison.maxDiffRatio`         | none                      | Allowed fraction of differing pixels; the larger of the two limits applies               |
@@ -159,6 +168,8 @@ Everything except `provider` has a default. Unknown keys are rejected, so typos 
 | `report.dir`                      | `.viewev/report`          | Where `results.json` and the HTML report are written                                     |
 | `reference.baseRef`               | `origin/main`             | Target ref outside GitHub pull requests; `GITHUB_BASE_REF` takes precedence in them      |
 | `reference.build`                 | required with `reference` | Ordered `{ command, args }` steps that install and build the target branch's Storybook   |
+| `reference.failOnNew`             | `true`                    | Fail the run for stories that do not exist on the target branch                          |
+| `reference.failOnRemoved`         | inherited                 | Fail for stories removed since the target; inherits `baselines.failOnObsolete`           |
 | `impact.module`, `impact.baseRef` | none, `origin/main`       | Custom impact analysis for non-Storybook providers; see [docs/impact.md](docs/impact.md) |
 | `baselines.dir`                   | `.viewev/baselines`       | Legacy image baselines                                                                   |
 | `baselines.baseRef`               | none                      | Legacy mode: Git ref to read committed baselines from                                    |

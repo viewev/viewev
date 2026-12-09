@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { MAX_SCENARIO_ID_LENGTH, scenarioIdProblem } from '../../scenarios/model.js';
 import type { ScenarioId, VisualScenario } from '../../scenarios/model.js';
 import type { Size } from '../../shared/size.js';
 import type { StorybookEntry } from './storybook-index.js';
@@ -59,6 +61,27 @@ export function toScenarioId(storyId: string): string {
     .replace(/^[^a-z0-9]+/, '');
 }
 
+const ID_HASH_LENGTH = 8;
+
+/** A short, stable fingerprint of the original Storybook id. */
+function shortHash(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, ID_HASH_LENGTH);
+}
+
+/**
+ * Makes a valid id from one that is too long, empty, reserved or shared with another story:
+ * a truncated stem plus a hash of the original Storybook id, so it is unique and stable.
+ */
+function hashedScenarioId(plain: string, storyId: string, budget: number): string {
+  const hash = shortHash(storyId);
+  // Dots are dropped from the stem: "nul.x" is still a reserved name on Windows.
+  const stem = plain
+    .replace(/\./g, '-')
+    .slice(0, Math.max(budget - ID_HASH_LENGTH - 1, 0))
+    .replace(/[^a-z0-9]+$/, '');
+  return stem === '' ? hash : `${stem}-${hash}`;
+}
+
 function isCapturableStory(entry: StorybookEntry): boolean {
   if (entry.type !== undefined && entry.type !== 'story') return false;
   if (entry.subtype === 'test') return false;
@@ -71,10 +94,31 @@ export function toStorybookScenarios(
 ): VisualScenario[] {
   const variants: ReadonlyArray<StorybookVariant | undefined> =
     options.variants !== undefined && options.variants.length > 0 ? options.variants : [undefined];
+  const capturable = entries.filter(isCapturableStory);
 
-  return entries.filter(isCapturableStory).flatMap((entry) =>
+  // Every variant of a story shares one base id, so it must leave room for the longest suffix.
+  const suffixLength = Math.max(
+    0,
+    ...variants.map((variant) => (variant === undefined ? 0 : variant.name.length + 1)),
+  );
+  const budget = MAX_SCENARIO_ID_LENGTH - suffixLength;
+
+  const plainIds = new Map<string, string>(
+    capturable.map((entry) => [entry.id, toScenarioId(entry.id)]),
+  );
+  const uses = new Map<string, number>();
+  for (const plain of plainIds.values()) uses.set(plain, (uses.get(plain) ?? 0) + 1);
+
+  const baseIdFor = (entry: StorybookEntry): string => {
+    const plain = plainIds.get(entry.id) ?? toScenarioId(entry.id);
+    const usable =
+      plain.length <= budget && scenarioIdProblem(plain) === undefined && uses.get(plain) === 1;
+    return usable ? plain : hashedScenarioId(plain, entry.id, budget);
+  };
+
+  return capturable.flatMap((entry) =>
     variants.map((variant): VisualScenario => {
-      const baseId = toScenarioId(entry.id);
+      const baseId = baseIdFor(entry);
       return {
         id: (variant === undefined ? baseId : `${baseId}@${variant.name}`) as ScenarioId,
         name:

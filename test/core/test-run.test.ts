@@ -260,6 +260,48 @@ describe('runTest', () => {
     expect(result.scenarios.map((r) => r.scenario.id)).toEqual(['c--3', 'a--1', 'b--2']);
     expect(result.environment?.browser.name).toBe('chromium');
   });
+
+  it('reports a scenario whose target-branch capture failed as an error, without capturing it', async () => {
+    const png = makePng(4, 4, BLUE);
+    const session = fakeSession({ 'a--one': png, 'b--two': png });
+    const store = memoryStore({ 'b--two': baselineOf(scenarioFor('b--two'), png) });
+
+    const result = await runTest(
+      { session, store, compare: compareImages, artifacts: memoryArtifacts() },
+      {
+        config: testConfig(),
+        scenarios: [scenarioFor('a--one'), scenarioFor('b--two')],
+        discoveredIds: ids(['a--one', 'b--two']),
+        referenceErrors: new Map([
+          ['a--one', '[navigate] refused'],
+          ['c--gone', '[ready] timed out'],
+        ]),
+      },
+    );
+
+    expect(outcomeOf(result.scenarios, 'a--one')).toMatchObject({
+      status: 'error',
+      error: { phase: 'baseline', message: expect.stringContaining('[navigate] refused') },
+    });
+    // One broken scenario does not stop the others from being compared.
+    expect(outcomeOf(result.scenarios, 'b--two')).toMatchObject({ status: 'passed' });
+    expect(session.captured).toEqual(['b--two']);
+    // A failure for a scenario this branch no longer has is mentioned, not dropped.
+    expect(result.warnings).toEqual([expect.stringContaining('c--gone')]);
+  });
+
+  it('retries a failed capture before reporting an error', async () => {
+    const png = makePng(4, 4, BLUE);
+    const { run, session } = setup({
+      scenarios: ['a--one'],
+      baselines: { 'a--one': png },
+      shots: { 'a--one': { phase: 'stabilize', message: 'did not settle' } },
+      config: { capture: { retries: 2 } },
+    });
+
+    expect(outcomeOf((await run()).scenarios, 'a--one')).toMatchObject({ status: 'error' });
+    expect(session.captured).toEqual(['a--one', 'a--one', 'a--one']);
+  });
 });
 
 describe('comparisonOptionsFor', () => {

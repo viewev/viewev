@@ -15,6 +15,13 @@ so changing one selects every scenario. For example, adding Viewev to `package.j
 can make the initial setup PR run the full catalog. Component and story source changes are mapped
 through imports and can select a smaller set on later PRs.
 
+Markdown files (`.md`) and everything under `.github/` are treated as documentation: a change to
+one that no story imports selects nothing, so editing the README, the CHANGELOG or a workflow does
+not run the full catalog. A story that imports a Markdown file statically is still selected when
+it changes, and a load the analyzer cannot follow (for example a `?raw` import) still selects
+every scenario. MDX, JSON, images, fonts and anything inside a `.storybook` folder stay
+conservative: a change to one that no story is known to import selects every scenario.
+
 For provider-specific logic, a project can still supply an analyzer module. `viewev test --changed`
 uses this extension for non-reference runs:
 

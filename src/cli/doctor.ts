@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { realpath } from 'node:fs/promises';
 import { createFileBaselineStore } from '../baselines/file-store.js';
 import { environmentKeyFor } from '../baselines/environment-key.js';
 import { currentPlatform, playwrightVersion } from '../browser/playwright/environment.js';
@@ -6,6 +7,10 @@ import { createPlaywrightCapturer } from '../browser/playwright/index.js';
 import { captureEnvironmentFrom } from '../core/capture-settings.js';
 import type { LoadedConfig } from '../config/load.js';
 import { discoverScenarios } from '../core/discovery.js';
+import { isShallowRepository, resolveGitRef } from '../reference/git-worktree.js';
+import { isCi } from '../shared/ci.js';
+import { findExecutable } from '../shared/executable.js';
+import { pullRequestTargetRef } from './baseline-ref.js';
 import { loadConfigFor, openConfiguredStorybook } from './context.js';
 import type { CommandContext } from './context.js';
 import { formatEnvironment } from './format.js';
@@ -46,6 +51,107 @@ async function attempt(
   } catch (error) {
     return { name, status: 'fail', detail: message(error) };
   }
+}
+
+/**
+ * Checks what a branch comparison needs besides the current Storybook: the target ref, the
+ * commands that build it, and where its Storybook output will be. Nothing is built or run.
+ *
+ * A target ref that cannot be resolved is a failure in CI (the run would fail the same way) and a
+ * warning elsewhere, where the ref is often just not fetched yet.
+ */
+export async function checkReference(
+  loaded: LoadedConfig,
+  env: Readonly<Record<string, string | undefined>> | undefined,
+): Promise<DoctorCheck[]> {
+  const reference = loaded.config.reference;
+  if (reference === undefined) return [];
+  const checks: DoctorCheck[] = [];
+
+  const ref = pullRequestTargetRef(env) ?? reference.baseRef;
+  let repoRoot: string | undefined;
+  try {
+    const resolved = await resolveGitRef(loaded.rootDir, ref);
+    repoRoot = resolved.repoRoot;
+    checks.push({
+      name: 'Target ref',
+      status: 'ok',
+      detail: `${ref} at ${resolved.commit.slice(0, 12)}`,
+    });
+    if ((await isShallowRepository(resolved.repoRoot)) === true) {
+      checks.push({
+        name: 'Git history',
+        status: 'warn',
+        detail:
+          'shallow clone: changed files cannot be found, so every scenario runs; fetch the full history (for example fetch-depth: 0)',
+      });
+    }
+  } catch (error) {
+    checks.push({
+      name: 'Target ref',
+      status: isCi(env) ? 'fail' : 'warn',
+      detail: message(error),
+    });
+  }
+
+  // Steps that start with a path are created or located inside the checkout by the build, so only
+  // bare command names (and absolute paths) can be checked here.
+  const commands = [...new Set(reference.build.map((step) => step.command))];
+  const missing: string[] = [];
+  for (const command of commands) {
+    if (!path.isAbsolute(command) && /[\\/]/.test(command)) continue;
+    if ((await findExecutable(command, env ?? process.env)) === undefined) missing.push(command);
+  }
+  checks.push(
+    missing.length === 0
+      ? {
+          name: 'Build commands',
+          status: 'ok',
+          detail: `${reference.build.length} step(s) using ${commands.join(', ')}`,
+        }
+      : {
+          name: 'Build commands',
+          status: 'fail',
+          detail: `not found on PATH: ${missing.join(', ')}`,
+        },
+  );
+
+  const staticDir = loaded.config.provider.staticDir;
+  if (staticDir !== undefined) {
+    const detail = await staticDirProblem(loaded.rootDir, staticDir, repoRoot);
+    checks.push(
+      detail === undefined
+        ? {
+            name: 'Static output',
+            status: 'ok',
+            detail: `${staticDir}, built inside the target checkout by the build commands`,
+          }
+        : { name: 'Static output', status: 'fail', detail },
+    );
+  }
+  return checks;
+}
+
+/**
+ * The target checkout reads its Storybook from provider.staticDir inside itself. An absolute path
+ * or one that leaves the repository would make both sides read the same files, so every
+ * comparison would report "no changes".
+ */
+async function staticDirProblem(
+  rootDir: string,
+  staticDir: string,
+  repoRoot: string | undefined,
+): Promise<string | undefined> {
+  const explanation =
+    'provider.staticDir must be a path relative to the config file and inside the repository, so the target checkout reads its own build instead of this one';
+  if (path.isAbsolute(staticDir)) return `"${staticDir}" is an absolute path; ${explanation}`;
+  if (repoRoot === undefined) return undefined;
+  const [repo, root] = await Promise.all([realpath(repoRoot), realpath(rootDir)]);
+  const relative = path.relative(repo, path.resolve(root, staticDir));
+  if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    return `"${staticDir}" is outside the repository; ${explanation}`;
+  }
+  return undefined;
 }
 
 /** Checks everything a first `viewev test` depends on, and says what to fix. */
@@ -106,11 +212,7 @@ export async function runDoctor(context: CommandContext): Promise<DoctorCheck[]>
   );
 
   if (config.config.reference !== undefined) {
-    checks.push({
-      name: 'Reference',
-      status: 'ok',
-      detail: `fresh UI capture from ${config.config.reference.baseRef}; ${config.config.reference.build.length} build command(s) configured`,
-    });
+    checks.push(...(await checkReference(config, context.io.env)));
   } else {
     checks.push(
       await attempt('Baselines', async () => {

@@ -30,8 +30,17 @@ export interface GitWorktree {
   close(): Promise<void>;
 }
 
-/** Creates a disposable checkout of a Git ref outside the active worktree. */
-export async function createGitWorktree(cwd: string, ref: string): Promise<GitWorktree> {
+/** Where a comparison ref points. */
+export interface ResolvedGitRef {
+  readonly repoRoot: string;
+  readonly commit: string;
+}
+
+/**
+ * Finds the commit a comparison ref names, trying the ref as given and then its `origin/`
+ * remote-tracking forms, so `main` works where only `origin/main` was fetched.
+ */
+export async function resolveGitRef(cwd: string, ref: string): Promise<ResolvedGitRef> {
   if (ref.trim() === '') throw new ConfigError('The comparison Git ref must not be empty.');
 
   let root: string;
@@ -65,6 +74,26 @@ export async function createGitWorktree(cwd: string, ref: string): Promise<GitWo
       { cause: lastResolutionError },
     );
   }
+  return { repoRoot: root, commit };
+}
+
+/**
+ * Whether the repository is a shallow clone. A shallow clone has no merge base with the target
+ * branch, so changed files cannot be found and impact analysis falls back to every scenario.
+ * Undefined when Git cannot say (for example an old Git).
+ */
+export async function isShallowRepository(root: string): Promise<boolean | undefined> {
+  try {
+    const answer = await git(root, ['rev-parse', '--is-shallow-repository']);
+    return answer === 'true' ? true : answer === 'false' ? false : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Creates a disposable checkout of a Git ref outside the active worktree. */
+export async function createGitWorktree(cwd: string, ref: string): Promise<GitWorktree> {
+  const { repoRoot: root, commit } = await resolveGitRef(cwd, ref);
   const directory = await mkdtemp(path.join(tmpdir(), 'viewev-reference-'));
   try {
     await git(root, ['worktree', 'add', '--detach', directory, commit]);

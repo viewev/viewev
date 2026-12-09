@@ -52,8 +52,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run build
+      # Installs Chromium with the CLI under test, the same way users do, so the install path is
+      # exercised on every operating system.
       - name: Install Chromium
-        run: npx playwright-core install --with-deps chromium
+        run: node dist/cli/bin.js install --with-deps
       - run: npm run test:integration
 
   audit:

@@ -43,6 +43,8 @@ export function formatScenarioResult(
 
 export interface SummaryOptions {
   readonly failOnObsolete: boolean;
+  /** Whether scenarios without a baseline (or new stories) fail the run. Defaults to true. */
+  readonly failOnMissing?: boolean;
   readonly resultsPath: string;
   readonly reportPath: string;
   readonly baselineDir: string;
@@ -101,10 +103,11 @@ export function formatTestSummary(
   for (const warning of result.warnings ?? []) lines.push('', `Warning: ${warning}`);
 
   if (summary.missingBaselines > 0) {
+    const verdict = options.failOnMissing === false ? ' They do not fail the run.' : '';
     lines.push(
       '',
       result.reference !== undefined
-        ? 'These scenarios have no matching story in the target branch; review their screenshots in the report.'
+        ? `These scenarios have no matching story in the target branch; review their screenshots in the report.${verdict}`
         : 'Create missing baselines with "viewev baseline create".',
     );
   }

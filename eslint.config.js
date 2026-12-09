@@ -62,6 +62,7 @@ export default tseslint.config(
       'src/baselines/**/*.ts',
       'src/browser/**/*.ts',
       'src/config/**/*.ts',
+      'src/reference/**/*.ts',
       'src/shared/**/*.ts',
     ],
     rules: {

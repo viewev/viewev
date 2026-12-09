@@ -1,10 +1,10 @@
 # Publishing to npm
 
 Viewev publishes to npm with GitHub Actions trusted publishing (OIDC). The
-[Publish to npm](../../.github/workflows/publish.yml) workflow verifies the package (format checks,
+[Publish to npm](../.github/workflows/publish.yml) workflow verifies the package (format checks,
 lint, type checking, unit and browser integration tests, build, CLI version check, and `npm pack`),
-publishes the packed tarball with npm provenance, and creates the matching Git tag and GitHub
-Release. It does not use an npm token.
+stages the packed tarball on npm, and creates the matching Git tag and GitHub Release. A
+maintainer then approves the staged package on npm to make it live. It does not use an npm token.
 
 ## One-time npm setup
 
@@ -15,10 +15,11 @@ On npmjs.com, open the `viewev` package settings and add a GitHub Actions truste
 - Workflow filename: `publish.yml`
 - Enable direct `npm publish` for this publisher
 
-The verification job uses Node.js 22.14.0 and npm 11.5.1. The isolated publishing job uses Node.js
-24.13.1 with its bundled npm 11.8.0. Both meet npm's trusted-publishing requirements. npm generates
-provenance automatically for eligible public packages. The trusted publisher must make its first
-successful publish within two days of being created.
+The verification job runs on Node.js 22.14.0 and the isolated publishing job on Node.js 24.13.1.
+Both install npm 11.21.3 first, because trusted publishing needs npm 11.5.1 or later and staged
+publishing (`npm stage publish`) needs 11.15.0 or later. npm generates provenance automatically for
+eligible public packages. The trusted publisher must make its first successful publish within two
+days of being created.
 
 ## Option 1: Trigger a release from GitHub Actions (recommended)
 
@@ -33,8 +34,13 @@ heading on `main` (if needed).
 
 The workflow verifies that the version is valid semver and not already tagged on GitHub or published
 on npm, updates `package.json` and `package-lock.json` for the build, runs the full test and
-browser suite, publishes the tarball to npm, commits the version bump back to `main`, pushes the
-`v<version>` tag, and creates the GitHub Release.
+browser suite (the browser tests install Chromium with the freshly built `viewev install`),
+stages the tarball on npm, commits the version bump back to `main`, pushes the `v<version>` tag,
+and creates the GitHub Release. The tag and release are created once the package is staged, not
+when it is approved.
+
+To make the version live, approve the staged package on npmjs.com (**Staged Packages**, with 2FA),
+or run `npm stage list` and `npm stage approve <stage-id>`. The job summary repeats this.
 
 ## Option 2: Trigger a release by pushing a version tag
 

@@ -6,7 +6,9 @@ import { CONFIG_CHECK_NAME, formatDoctor, runDoctor } from '../doctor.js';
 export function registerDoctorCommand(program: Command, context: CommandContext): void {
   program
     .command('doctor')
-    .description('Check that Node.js, the config, Chromium and Storybook are ready')
+    .description(
+      'Check that Node.js, the config, Chromium, Storybook and (with "reference") the target ref and its build commands are ready',
+    )
     .action(async () => {
       const checks = await runDoctor(context);
       context.io.stdout(`\n${formatDoctor(checks)}`);

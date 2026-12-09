@@ -73,6 +73,19 @@ function slash(file: string): string {
   return file.split(path.sep).join('/');
 }
 
+/**
+ * Files that describe the project rather than render in it: Markdown (not MDX, which Storybook
+ * renders) and the repository's `.github` folder. A story can only depend on one of these through
+ * an import, which the dependency graph already finds, so a change to one that no story imports
+ * cannot change a screenshot. A load the analysis cannot follow (a `?raw` import, a computed path)
+ * still makes the graph incomplete and selects everything. Files inside `.storybook` are never
+ * treated as documentation.
+ */
+function isDocumentation(file: string): boolean {
+  if (file.split('/').includes('.storybook')) return false;
+  return file.startsWith('.github/') || /\.md$/i.test(file);
+}
+
 function sourceSpecifiers(contents: string, extension: string): string[] {
   const found = new Set<string>();
   const patterns = [
@@ -424,7 +437,7 @@ export async function selectStorybookImpact(input: {
   const unknown = normalizedChanges.find((file) => {
     const basename = path.posix.basename(file);
     if (GLOBAL_FILES.has(basename) || file.split('/').includes('.storybook')) return true;
-    return !matched.has(file) && SOURCE_FILE.test(file);
+    return !matched.has(file) && SOURCE_FILE.test(file) && !isDocumentation(file);
   });
   if (unknown !== undefined) {
     const basename = path.posix.basename(unknown);

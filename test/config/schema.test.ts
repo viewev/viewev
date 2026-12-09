@@ -13,6 +13,7 @@ describe('config schema', () => {
     expect(config.capture.locale).toBe('en-US');
     expect(config.capture.timezoneId).toBe('UTC');
     expect(config.capture.disableAnimations).toBe(true);
+    expect(config.capture.retries).toBe(1);
     expect(config.comparison).toEqual({ colorThreshold: 0.1, maxDiffPixels: 0 });
     expect(config.baselines).toEqual({
       dir: '.viewev/baselines',
@@ -51,9 +52,32 @@ describe('config schema', () => {
     expect(config.reference).toEqual({
       baseRef: 'origin/release',
       build: [{ command: 'yarn', args: ['install', '--immutable'] }],
-      failOnNew: false,
-      failOnRemoved: false,
+      failOnNew: true,
     });
+  });
+
+  it('lets a branch comparison report new or removed stories without failing', () => {
+    const config = parseConfig({
+      ...minimal,
+      provider: { type: 'storybook', staticDir: 'storybook-static' },
+      reference: {
+        build: [{ command: 'yarn', args: ['build'] }],
+        failOnNew: false,
+        failOnRemoved: false,
+      },
+    });
+    expect(config.reference?.failOnNew).toBe(false);
+    expect(config.reference?.failOnRemoved).toBe(false);
+  });
+
+  it('accepts a timeout on a build step and rejects a non-positive one', () => {
+    const withTimeout = (timeoutMs: number) => ({
+      ...minimal,
+      provider: { type: 'storybook', staticDir: 'storybook-static' },
+      reference: { build: [{ command: 'yarn', args: ['build'], timeoutMs }] },
+    });
+    expect(parseConfig(withTimeout(60_000)).reference?.build[0]?.timeoutMs).toBe(60_000);
+    expect(() => parseConfig(withTimeout(0))).toThrow(/timeoutMs/);
   });
 
   it('requires at least one target-ref build command', () => {
@@ -86,6 +110,8 @@ describe('config schema', () => {
   });
 
   it('validates value ranges', () => {
+    expect(() => parseConfig({ ...minimal, capture: { retries: -1 } })).toThrow(/capture.retries/);
+    expect(() => parseConfig({ ...minimal, capture: { retries: 6 } })).toThrow(/capture.retries/);
     expect(() => parseConfig({ ...minimal, comparison: { colorThreshold: 2 } })).toThrow(
       /comparison.colorThreshold/,
     );

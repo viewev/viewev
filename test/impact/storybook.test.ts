@@ -122,6 +122,85 @@ describe('selectStorybookImpact', () => {
     });
   });
 
+  it('ignores documentation and .github changes that no story imports', async () => {
+    const side = await fixture();
+    const result = await selectStorybookImpact({
+      changedFiles: [
+        'README.md',
+        'CHANGELOG.md',
+        'docs/ci.md',
+        'packages/ui/NOTES.MD',
+        '.github/workflows/ci.yml',
+        '.github/ISSUE_TEMPLATE/config.json',
+      ],
+      sides: [side],
+    });
+
+    expect(result).toEqual({ mode: 'subset', scenarios: {} });
+  });
+
+  it('still selects only the affected stories when documentation changes alongside a source', async () => {
+    const side = await fixture();
+    const result = await selectStorybookImpact({
+      changedFiles: ['README.md', 'packages/ui/src/button.css'],
+      sides: [side],
+    });
+
+    expect(result).toEqual({
+      mode: 'subset',
+      scenarios: {
+        'button--primary': ['source dependency changed: packages/ui/src/button.css'],
+      },
+    });
+  });
+
+  it('selects the stories that import a changed Markdown file', async () => {
+    const side = await fixture();
+    await writeFile(path.join(side.storyRoot, 'src', 'notes.md'), 'Some notes.');
+    await writeFile(
+      path.join(side.storyRoot, 'src', 'card.stories.ts'),
+      `import notes from './notes.md'; export default { notes };`,
+    );
+    const result = await selectStorybookImpact({
+      changedFiles: ['packages/ui/src/notes.md'],
+      sides: [side],
+    });
+
+    expect(result).toEqual({
+      mode: 'subset',
+      scenarios: {
+        'card--default': ['source dependency changed: packages/ui/src/notes.md'],
+      },
+    });
+  });
+
+  it('stays conservative when a story loads Markdown in a way it cannot follow', async () => {
+    const side = await fixture();
+    await writeFile(
+      path.join(side.storyRoot, 'src', 'card.stories.ts'),
+      `import notes from './notes.md?raw'; export default { notes };`,
+    );
+    const result = await selectStorybookImpact({
+      changedFiles: ['README.md'],
+      sides: [side],
+    });
+
+    expect(result).toMatchObject({ mode: 'all' });
+  });
+
+  it('does not treat MDX, JSON, Storybook configuration or assets as documentation', async () => {
+    const side = await fixture();
+    for (const file of [
+      'packages/ui/src/overview.mdx',
+      'packages/ui/src/tokens.json',
+      'packages/ui/.storybook/NOTES.md',
+      'packages/ui/src/logo.svg',
+    ]) {
+      const result = await selectStorybookImpact({ changedFiles: [file], sides: [side] });
+      expect(result, file).toMatchObject({ mode: 'all' });
+    }
+  });
+
   it('falls back to every story when a story dependency graph is incomplete', async () => {
     const side = await fixture();
     await writeFile(

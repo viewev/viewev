@@ -5,6 +5,7 @@ import type { CaptureSession } from '../browser/types.js';
 import type { ViewevConfig } from '../config/schema.js';
 import type { VisualScenario } from '../scenarios/model.js';
 import { captureRequestFor } from './capture-settings.js';
+import { captureWithRetry } from './capture-retry.js';
 import { mapWithConcurrency } from './pool.js';
 
 export type BaselineMode = 'create' | 'update';
@@ -69,7 +70,11 @@ async function processScenario(
     return { scenario, action: 'kept' };
   }
 
-  const captured = await session.capture(captureRequestFor(scenario, options.config));
+  const captured = await captureWithRetry(
+    session,
+    captureRequestFor(scenario, options.config),
+    options.config.capture.retries,
+  );
   if (!captured.ok) {
     return {
       scenario,

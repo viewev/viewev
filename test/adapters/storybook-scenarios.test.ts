@@ -8,6 +8,7 @@ import {
 } from '../../src/adapters/storybook/scenarios.js';
 import { parseStorybookIndex } from '../../src/adapters/storybook/storybook-index.js';
 import { validateScenarios } from '../../src/scenarios/schema.js';
+import { scenarioIdProblem } from '../../src/scenarios/model.js';
 
 const options = { baseUrl: 'http://localhost:6006/', viewport: { width: 1280, height: 720 } };
 
@@ -142,5 +143,50 @@ describe('toScenarioId', () => {
     expect(toScenarioId('Café Menu--Über')).toBe('cafe-menu--uber');
     expect(toScenarioId('a/b:c')).toBe('a-b-c');
     expect(toScenarioId('--leading')).toBe('leading');
+  });
+});
+
+describe('scenario ids that cannot be used as they are', () => {
+  const entry = (id: string) => ({ id, name: 'Story', title: 'Group' }) as const;
+  const convert = (ids: string[], variants?: Array<{ name: string }>) =>
+    toStorybookScenarios(ids.map(entry), { ...options, ...(variants ? { variants } : {}) });
+
+  it('shortens ids that are too long, keeping them valid, unique and stable', () => {
+    const long = `group-${'x'.repeat(200)}`;
+    const [first] = convert([`${long}--a`]);
+    const [again] = convert([`${long}--a`]);
+    const [other] = convert([`${long}--b`]);
+    expect(first?.id.length).toBeLessThanOrEqual(120);
+    expect(first?.id).toBe(again?.id);
+    expect(first?.id).not.toBe(other?.id);
+    const both = convert([`${long}--a`, `${long}--b`]);
+    expect(() => validateScenarios(both, 'storybook')).not.toThrow();
+  });
+
+  it('leaves room for the variant suffix', () => {
+    const scenarios = convert([`g-${'y'.repeat(200)}--a`], [{ name: 'dark-high-contrast' }]);
+    expect(scenarios[0]?.id.length).toBeLessThanOrEqual(120);
+    expect(scenarios[0]?.id.endsWith('@dark-high-contrast')).toBe(true);
+    expect(() => validateScenarios(scenarios, 'storybook')).not.toThrow();
+  });
+
+  it('gives stories that would share an id different ids', () => {
+    const scenarios = convert(['Button--Primary', 'button--primary', 'button--other']);
+    const ids = scenarios.map((scenario) => scenario.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids).toContain('button--other');
+    expect(() => validateScenarios(scenarios, 'storybook')).not.toThrow();
+  });
+
+  it('replaces empty and Windows-reserved ids', () => {
+    const scenarios = convert(['---', 'con', 'nul.x']);
+    for (const scenario of scenarios) expect(scenarioIdProblem(scenario.id)).toBeUndefined();
+    expect(() => validateScenarios(scenarios, 'storybook')).not.toThrow();
+  });
+
+  it('does not change ids that are already valid', () => {
+    expect(convert(['components-button--primary']).map((scenario) => scenario.id)).toEqual([
+      'components-button--primary',
+    ]);
   });
 });

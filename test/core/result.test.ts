@@ -97,6 +97,22 @@ describe('exitCodeFor', () => {
     expect(exitCodeFor(summarize(run([missing('a')])), strict)).toBe(ExitCode.VisualFailure);
   });
 
+  it('treats scenarios without a baseline as failures unless failOnMissing is false', () => {
+    const summary = summarize(run([passed('a'), missing('b')]));
+    expect(exitCodeFor(summary, { ...strict, failOnMissing: true })).toBe(ExitCode.VisualFailure);
+    expect(exitCodeFor(summary, { ...strict, failOnMissing: false })).toBe(ExitCode.Ok);
+  });
+
+  it('still fails on regressions and errors when failOnMissing is false', () => {
+    const policy = { failOnObsolete: false, failOnMissing: false };
+    expect(exitCodeFor(summarize(run([regression('a'), missing('b')])), policy)).toBe(
+      ExitCode.VisualFailure,
+    );
+    expect(exitCodeFor(summarize(run([errored('a'), missing('b')])), policy)).toBe(
+      ExitCode.ExecutionError,
+    );
+  });
+
   it('treats obsolete baselines as failures only when configured', () => {
     const summary = summarize(run([passed('a')], ['gone']));
     expect(exitCodeFor(summary, strict)).toBe(ExitCode.VisualFailure);

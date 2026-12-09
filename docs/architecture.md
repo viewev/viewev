@@ -39,14 +39,14 @@ ESLint enforces the rules it can express (`eslint.config.js`):
 - Only `src/browser/playwright` may import Playwright (every source file).
 - `core` imports interfaces only: no adapters, no Playwright implementation, no `pixelmatch` or
   `pngjs`, no `cli`.
-- `scenarios`, `comparison`, `baselines`, `browser`, `config` and `shared` must not import adapters
-  or `cli`.
-- Only `cli` should wire concrete adapters and implementations together.
+- `scenarios`, `comparison`, `baselines`, `browser`, `config`, `reference` and `shared` must not
+  import adapters or `cli`.
+- Only `cli` should wire concrete adapters and implementations together. That includes opening the
+  target branch's Storybook (`cli/reference.ts`), which combines the `reference` worktree and
+  build modules with the Storybook adapter.
 
-Known deviation: `reference`, `impact`, `reporting` and `ci` are not covered by the last two
-rules yet. `reference/open.ts` imports the Storybook adapter and a type from `cli`, which ties the
-reference build to Storybook. Moving that wiring into `cli` (or behind the `ScenarioProvider`
-interface) and extending the lint rules to those folders is planned work.
+Known gap: `impact`, `reporting` and `ci` are not covered by the last two rules yet. Extending the
+lint rules to those folders is planned work.
 
 ## Scenario model
 
@@ -55,6 +55,9 @@ A scenario is a UI state Viewev can capture. Providers resolve everything provid
 
 - `id` is stable and independent of the URL or port. It is also a file name, so it is limited
   to lowercase letters, digits, `.`, `_`, `@` and `-`, and Windows reserved names are rejected.
+  A Storybook story id that cannot be used as it is (too long, empty, reserved or shared with
+  another story) gets a shortened form plus an 8-character hash of the original id; ids that
+  were already valid never change.
 - `variant` holds extra axes such as a theme. It is part of the scenario identity and opaque
   to the core. See [Variants](#variants).
 - Storybook's `index.json` contains no story parameters, only ids, titles, import paths, types
@@ -112,16 +115,22 @@ must be made stable in the story itself.
 - One sidecar per image avoids merge conflicts. It records the scenario id, environment (browser
   and automation versions, OS), viewport, device scale factor, screenshot size, a SHA-256 of the
   PNG and any variant. `schemaVersion` is the metadata format version; history is Git's job.
-- `viewev test` never writes stored baselines. In PR mode, target-branch screenshots are held in
-  memory for the current run. Local `baseline create`, `baseline update` and `baseline prune`
-  remain available for projects that use image baselines.
+- `viewev test` never writes stored baselines. In PR mode, target-branch screenshots are kept in a
+  temporary folder inside the disposable checkout for the current run (not in memory, so memory use
+  does not grow with the catalog) and are deleted with the checkout. Local `baseline create`,
+  `baseline update` and `baseline prune` remain available for projects that use image baselines.
 - When `reference` is configured, the CLI makes a disposable worktree at the target Git ref,
-  runs project-defined install/build commands there, and captures the target UI into a memory
-  store. The store is discarded after comparison. No baseline approval commit is part of PR flow.
+  runs project-defined install/build commands there, and captures the target UI into a temporary
+  folder inside that worktree. It is discarded after comparison. No baseline approval commit is
+  part of PR flow.
 - Build commands are project configuration. Viewev does not choose a package manager or build
   tool. The Storybook output is located using `provider.staticDir` inside the reference worktree.
-  Commands are spawned with an argument array; on Windows they run through `cmd.exe` so `.cmd`
-  shims resolve, which means shell metacharacters in arguments are interpreted there.
+  Commands are spawned with an argument array. On POSIX each step leads its own process group, so
+  a timeout (`timeoutMs`, default 15 minutes) or `SIGINT`/`SIGTERM` stops the step and everything
+  it started; on Windows `taskkill /T` does the same. On Windows the command runs through
+  `cmd.exe` so `.cmd` shims resolve: Viewev builds one quoted command line, and rejects an
+  argument containing a double quote, a percent sign or a line break because `cmd.exe` would
+  interpret it.
 - Optional legacy baselines can be read from a Git ref (`baselines.baseRef` or `--base-ref`)
   instead of the working tree; that path never writes to the repository.
 - The checkout is removed on normal exit and on `SIGINT` or `SIGTERM`. A process killed with
@@ -143,14 +152,20 @@ all scenarios. Other providers can supply `impact.module` to map their own sourc
 Scenarios on both refs are captured and compared. New stories are shown as new because the target
 branch has no corresponding scenario. Removed stories are listed from the target branch inventory.
 Pixel and dimension differences fail the run and include expected, actual and diff images in the
-report. New stories fail the run too, and so do removed stories unless
-`baselines.failOnObsolete` is `false`. There is no built-in acceptance flow for intentional
-changes yet; see [ci.md](ci.md#intentional-visual-changes).
+report. New and removed stories fail the run too, unless `reference.failOnNew` or
+`reference.failOnRemoved` (which follows `baselines.failOnObsolete`) is `false`. One policy
+function (`core/policy.ts`) decides this, and the exit code, console summary, `results.json` and
+GitHub summary all follow it.
 
-A story that cannot be captured on the target branch aborts the whole run with exit code `2`,
-including a story that is already broken there, so one broken story on the target branch blocks
-every pull request until it is fixed or tagged `viewev-skip`. A story that cannot be captured on
-the pull request side is reported as an error for that scenario and also gives exit code `2`.
+There is deliberately no acceptance flow in the CLI. A reviewer's approval of the pull request on
+GitHub is the approval of its visual changes; the hosted report is what they review. See
+[ci.md](ci.md#intentional-visual-changes).
+
+A capture that fails is tried again `capture.retries` times. A story that still cannot be captured
+on the target branch is reported as an error for that scenario (exit code `2`) and the other
+scenarios are still compared; the run stops early only when none of several target-branch
+scenarios can be captured. A story that cannot be captured on the pull request side is reported
+the same way.
 
 CI security: tests run on `pull_request` with read-only permissions and no secrets. The target
 branch build runs in that same untrusted job, so it must not require secrets. `pull_request_target`
@@ -189,8 +204,8 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
 5. CI and branch-aware image baselines: GitHub Actions summary, optional legacy image-baseline
    mode and impact-analysis extension were implemented.
 6. Fresh target-branch comparison: disposable Git worktrees, project-defined reference builds,
-   in-memory reference captures and Storybook source-impact analysis are implemented. Consumer CI
-   validation remains. Carbon-specific config stays outside Viewev.
+   reference captures on disk in the disposable checkout and Storybook source-impact analysis are
+   implemented. Consumer CI validation remains. Carbon-specific config stays outside Viewev.
 
 ## Decision log
 
@@ -202,5 +217,6 @@ Sharp is not used in v1: nothing in the MVP needs resizing.
 | Sharp              | Dropped from v1; `pngjs` instead                                                  |
 | Variants           | Implemented in the Storybook adapter and baseline metadata                        |
 | Obsolete baselines | Fail by default                                                                   |
+| Intentional change | Always fails; the PR's GitHub review approval is the visual approval              |
 | Git LFS            | Not for now                                                                       |
 | Package manager    | Viewev publishes as an npm package; consumer build commands are project-defined   |

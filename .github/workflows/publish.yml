@@ -116,12 +116,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
 
-      - name: Install Chromium dependencies
-        run: npx playwright-core install --with-deps chromium
+      - name: Install Chromium with the built CLI
+        run: node dist/cli/bin.js install --with-deps
 
       - run: npm run test:integration
-      - run: npm run build
       - name: Verify built CLI version
         env:
           TARGET_VERSION: ${{ steps.release.outputs.version }}
@@ -137,7 +137,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/viewev-package"
           npm pack --pack-destination "$RUNNER_TEMP/viewev-package"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: viewev-npm-package
           path: ${{ runner.temp }}/viewev-package/*.tgz
@@ -162,7 +162,7 @@ jobs:
       - name: Install npm with staged publishing support
         run: npm install --global npm@11.21.3
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: viewev-npm-package
           path: package

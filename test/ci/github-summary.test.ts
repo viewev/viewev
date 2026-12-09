@@ -140,6 +140,53 @@ describe('GitHub job summary', () => {
     expect(text).toContain('[ready] Timeout \\`5s\\` \\| slow');
   });
 
+  describe('run policy', () => {
+    const newStory: RunResult = {
+      ...changedRun,
+      removed: [],
+      scenarios: [result('n--new', { status: 'missing-baseline', artifacts: {} })],
+      obsolete: ['old--gone' as ScenarioId],
+    };
+
+    it('reports new and removed stories as failures when the policy says they fail', () => {
+      const text = renderGithubSummary(
+        toResultsFile({ ...newStory, policy: { failOnMissing: true, failOnObsolete: true } }),
+      );
+      expect(text).toContain('Visual tests failed');
+    });
+
+    it('does not call a run failed when only non-failing differences remain', () => {
+      const text = renderGithubSummary(
+        toResultsFile({ ...newStory, policy: { failOnMissing: false, failOnObsolete: false } }),
+      );
+      expect(text).not.toContain('Visual tests failed');
+      expect(text).toContain('Visual changes need review');
+      expect(text).toContain('`n--new`');
+    });
+
+    it('still fails on a regression whatever the policy says', () => {
+      const text = renderGithubSummary(
+        toResultsFile({
+          ...newStory,
+          scenarios: [
+            result('r--bad', {
+              status: 'regression',
+              cause: 'pixels',
+              stats: { diffPixels: 5, totalPixels: 100, diffRatio: 0.05 },
+              artifacts,
+            }),
+          ],
+          policy: { failOnMissing: false, failOnObsolete: false },
+        }),
+      );
+      expect(text).toContain('Visual tests failed');
+    });
+
+    it('treats results without a recorded policy as failing, as older versions did', () => {
+      expect(renderGithubSummary(toResultsFile(newStory))).toContain('Visual tests failed');
+    });
+  });
+
   it('truncates long lists', () => {
     const many: RunResult = {
       ...changedRun,

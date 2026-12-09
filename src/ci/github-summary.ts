@@ -81,15 +81,21 @@ export function renderGithubSummary(file: ResultsFile, options?: GithubSummaryOp
   const { summary } = file;
   const reportUrl =
     options?.reportUrl !== undefined ? parseReportUrl(options.reportUrl) : undefined;
+  // Absent in results written by older versions, where every kind of difference failed the run.
+  const failOnMissing = file.policy?.failOnMissing ?? true;
+  const failOnObsolete = file.policy?.failOnObsolete ?? true;
   const failed =
     summary.errors > 0 ||
     summary.regressions > 0 ||
-    summary.missingBaselines > 0 ||
-    summary.obsolete > 0;
+    (failOnMissing && summary.missingBaselines > 0) ||
+    (failOnObsolete && summary.obsolete > 0);
 
   const headline = failed
     ? '\u274c **Visual tests failed**'
-    : summary.changed > 0 || summary.removed > 0
+    : summary.changed > 0 ||
+        summary.removed > 0 ||
+        summary.missingBaselines > 0 ||
+        summary.obsolete > 0
       ? '\ud83d\udd35 **Visual changes need review**'
       : '\u2705 **No visual changes**';
 

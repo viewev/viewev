@@ -37,4 +37,5 @@ mentioned in the README. `viewev install` always installs the matching Chromium 
 
 ## Releasing
 
-Maintainers publish by pushing a version tag. See [docs/publishing.md](docs/publishing.md).
+Maintainers publish with the **Publish to npm** workflow, or by pushing a version tag. See
+[docs/publishing.md](docs/publishing.md).

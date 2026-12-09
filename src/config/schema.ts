@@ -33,6 +33,11 @@ const captureSchema = z
     reducedMotion: z.boolean().default(true),
     disableAnimations: z.boolean().default(true),
     timeoutMs: z.number().int().positive().default(30_000),
+    /**
+     * How many more times a capture that failed (the page did not load, become ready or settle)
+     * is tried again. A screenshot that was taken is never retried.
+     */
+    retries: z.number().int().min(0).max(5).default(1),
   })
   .strict()
   .default({});
@@ -128,11 +133,17 @@ const referenceCommandSchema = z
     /** Executable to run in the temporary target-branch checkout. */
     command: z.string().min(1),
     /**
-     * Arguments are passed as an array, never joined into a command string. On Windows the command
-     * runs through cmd.exe so .cmd shims such as npm and yarn work; avoid shell metacharacters in
-     * arguments there.
+     * Arguments are passed as an array, never joined by hand into a command string. On Windows the
+     * command runs through cmd.exe so .cmd shims such as npm and yarn work; every word is quoted
+     * there, and an argument containing a double quote, a percent sign or a line break is rejected
+     * because cmd.exe would interpret it. Put such an argument in a script file instead.
      */
     args: z.array(z.string()).default([]),
+    /**
+     * Longest this step may run, in milliseconds, before it and everything it started are stopped
+     * and the run fails. Defaults to 15 minutes.
+     */
+    timeoutMs: z.number().int().positive().optional(),
   })
   .strict();
 
@@ -145,15 +156,15 @@ const referenceSchema = z
     /** Install and build steps that make the target ref's configured provider available. */
     build: z.array(referenceCommandSchema).min(1),
     /**
-     * Fail the run for stories that exist now but not on the target ref. Off by default: a new
-     * story has nothing to be compared with, so it is reported but cannot be a regression.
+     * Fail the run for stories that exist now but not on the target ref. On by default: the new
+     * story's screenshot has to be reviewed. Set to false to report new stories without failing.
      */
-    failOnNew: z.boolean().default(false),
+    failOnNew: z.boolean().default(true),
     /**
-     * Fail the run for stories that exist on the target ref but have been removed. Off by default
-     * for the same reason: there is nothing left to compare.
+     * Fail the run for stories that exist on the target ref but have been removed. When not set,
+     * it follows baselines.failOnObsolete (true by default).
      */
-    failOnRemoved: z.boolean().default(false),
+    failOnRemoved: z.boolean().optional(),
   })
   .strict()
   .optional();
