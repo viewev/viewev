@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { resolveVariants, themeVariantConflict, themesSchema } from './themes.js';
 
 const dimension = z.number().int().min(1).max(10_000);
 
@@ -187,6 +188,13 @@ export const configSchema = z
      * Without variants, every story is captured once, with the default viewport.
      */
     variants: variantsSchema,
+    /**
+     * Optional: render every story once per theme, for example white, g10, g90 and g100. Themes
+     * are variants with a name, a way to apply them and an optional check that they took effect.
+     * They can be combined with `variants` (a viewport, say): every theme is then rendered once
+     * per variant, with ids like "button--primary@g100@sm".
+     */
+    themes: themesSchema.optional(),
     /** Optional: lets "viewev test --changed" run only the scenarios a change affects. */
     impact: impactSchema,
     /** Optional: render a target Git ref on demand instead of reading committed image baselines. */
@@ -197,7 +205,23 @@ export const configSchema = z
     path: ['reference'],
     message:
       'Dynamic branch comparison needs provider.staticDir so both Storybooks can be built and captured.',
-  });
+  })
+  .superRefine((config, context) => {
+    if (config.themes === undefined) return;
+    const conflict = themeVariantConflict(config.themes, config.variants);
+    if (conflict !== undefined) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['variants', conflict.index, 'globals', conflict.global],
+        message: `"${conflict.global}" is set by "themes.apply", so a variant must not set it too.`,
+      });
+    }
+  })
+  // Everything after parsing reads one list of variants: themes are folded into it here.
+  .transform((config) => ({
+    ...config,
+    variants: resolveVariants(config.themes, config.variants),
+  }));
 
 /** What a user writes in their config file. */
 export type ViewevConfigInput = z.input<typeof configSchema>;

@@ -54,6 +54,12 @@ export interface ScenarioOrigin {
 export interface ScenarioCaptureOptions {
   /** CSS selector that must be present before the screenshot is taken. */
   readonly waitForSelector?: string;
+  /**
+   * CSS selector that proves the scenario's variant (for example a theme) was applied. Waited for
+   * after `waitForSelector`; when it never matches, the capture fails instead of producing a
+   * screenshot in the wrong variant.
+   */
+  readonly verifySelector?: string;
   readonly disableAnimations?: boolean;
 }
 

@@ -211,14 +211,124 @@ function comparison(scenario: ScenarioEntry, hasReference: boolean): string {
   return `<div class="compare-pair single-image">${imagePanel(label, actual, id)}</div>`;
 }
 
-function scenarioView(scenario: ScenarioEntry, hasReference: boolean, selected: boolean): string {
+/** The theme a scenario was rendered in, when it comes from the `themes` option. */
+function themeOf(scenario: ScenarioEntry): string | undefined {
+  return scenario.variant?.['theme'];
+}
+
+/**
+ * Scenarios of the same story that differ only by theme share a key. The variant name is the
+ * theme, or "<theme>@<other variant>" when themes are combined with another variant.
+ */
+function themeGroupKey(scenario: ScenarioEntry): string | undefined {
+  const theme = themeOf(scenario);
+  if (theme === undefined) return undefined;
+  const name = scenario.variant?.['name'] ?? theme;
+  const rest =
+    name === theme ? '' : name.startsWith(`${theme}@`) ? name.slice(theme.length + 1) : name;
+  return `${scenario.origin.ref}\u0000${rest}`;
+}
+
+function themeChip(scenario: ScenarioEntry): string {
+  const theme = themeOf(scenario);
+  return theme === undefined
+    ? ''
+    : `<span class="theme-chip" title="Tested theme">${e(theme)}</span>`;
+}
+
+/** One tile of the all-themes comparison: the pull request screenshot, or why there is none. */
+function themeTile(scenario: ScenarioEntry, hasReference: boolean, current: boolean): string {
+  const { outcome } = scenario;
+  const status = outcome.status;
+  const image = safeImagePath('artifacts' in outcome ? outcome.artifacts.actual : undefined);
+  const theme = themeOf(scenario) ?? scenario.name;
+  const body =
+    image !== undefined
+      ? plainImage('tile-image', image, `Pull request screenshot of ${scenario.id}`)
+      : `<span class="tile-note">${e(status === 'passed' ? 'Looks the same' : summaryText(scenario, hasReference))}</span>`;
+  return (
+    `<figure class="theme-tile"${current ? ' data-current="true"' : ''}>` +
+    `<figcaption><span class="badge ${status}">${e(statusLabel(status, hasReference))}</span> ${e(theme)}</figcaption>` +
+    `<button type="button" class="tile-body" data-goto="${e(scenario.id)}" title="Open ${e(theme)}">${body}</button></figure>`
+  );
+}
+
+/**
+ * Lets a reviewer move between the same story in every theme, and compare them all at once. Only
+ * themes with a difference have screenshots in the report, so the others show a short note.
+ */
+function themeSwitcher(
+  scenario: ScenarioEntry,
+  siblings: readonly ScenarioEntry[],
+  hasReference: boolean,
+): string {
+  if (siblings.length < 2) return '';
+  const tabs = siblings
+    .map((sibling) => {
+      const status = sibling.outcome.status;
+      return (
+        `<button type="button" class="theme-tab" data-goto="${e(sibling.id)}" aria-pressed="${sibling.id === scenario.id}" ` +
+        `title="${e(statusLabel(status, hasReference))}"><span class="dot ${status}" aria-hidden="true"></span>${e(themeOf(sibling) ?? sibling.name)}</button>`
+      );
+    })
+    .join('');
+  const tiles = siblings
+    .map((sibling) => themeTile(sibling, hasReference, sibling.id === scenario.id))
+    .join('');
+  return (
+    '<div class="theme-switcher"><span class="tool-label">Theme</span>' +
+    `<div class="segmented" role="group" aria-label="This story in other themes">${tabs}</div>` +
+    '<button type="button" class="ghost" data-theme-grid-toggle aria-expanded="false">Compare all themes</button></div>' +
+    `<div class="theme-grid" hidden>${tiles}</div>`
+  );
+}
+
+/** How every theme fared, with a button per theme that filters the list to it. */
+function themeSummary(
+  scenarios: readonly ScenarioEntry[],
+  themeOrder: readonly string[],
+  labels: Record<Filter, string>,
+): string {
+  if (themeOrder.length === 0) return '';
+  const columns = ['regression', 'changed', 'missing-baseline', 'error', 'passed'] as const;
+  const rows = themeOrder
+    .map((theme) => {
+      const own = scenarios.filter((scenario) => themeOf(scenario) === theme);
+      const cells = columns
+        .map((status) => {
+          const count = own.filter((scenario) => scenario.outcome.status === status).length;
+          const kind =
+            count === 0 ? 'zero' : status === 'regression' || status === 'error' ? 'bad' : '';
+          return `<td class="n ${kind}">${count}</td>`;
+        })
+        .join('');
+      return (
+        `<tr><th scope="row"><button type="button" class="link-button" data-theme-filter="${e(theme)}" aria-pressed="false" ` +
+        `title="Show only ${e(theme)}">${e(theme)}</button></th>${cells}</tr>`
+      );
+    })
+    .join('');
+  const head = columns.map((status) => `<th class="n">${e(labels[status])}</th>`).join('');
+  return (
+    '<section class="theme-summary" aria-label="Results by theme"><strong>Results by theme</strong>' +
+    `<table><thead><tr><th>Theme</th>${head}</tr></thead><tbody>${rows}</tbody></table></section>`
+  );
+}
+
+function scenarioView(
+  scenario: ScenarioEntry,
+  hasReference: boolean,
+  selected: boolean,
+  siblings: readonly ScenarioEntry[] = [],
+): string {
   const status = scenario.outcome.status;
   return (
     `<article class="scenario-view" data-status="${status}" data-scenario="${e(scenario.id)}"` +
     `${selected ? '' : ' hidden'}>` +
-    `<div class="scenario-heading"><div><span class="badge ${status}">${e(statusLabel(status, hasReference))}</span>` +
+    `<div class="scenario-heading"><div><span class="badge ${status}">${e(statusLabel(status, hasReference))}</span>${themeChip(scenario)}` +
     `<h2>${e(scenario.name)}</h2><code>${e(scenario.id)}</code></div>` +
     `<p class="scenario-summary">${e(summaryText(scenario, hasReference))}</p></div>` +
+    themeSwitcher(scenario, siblings, hasReference) +
     comparison(scenario, hasReference) +
     details(scenario) +
     '</article>'
@@ -251,9 +361,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
 kbd{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;background:var(--surface-2);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;text-align:center}
 
 /* Shared controls */
-.filters button,.tool-group button,.nav-arrows button,.layout-toggle,.theme-toggle,.help-toggle{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:6px 11px;font-size:12px;font-weight:500;line-height:1.4;transition:background .15s,border-color .15s,box-shadow .15s}
-.filters button:hover,.tool-group button:hover,.nav-arrows button:hover,.layout-toggle:hover,.theme-toggle:hover,.help-toggle:hover{background:var(--surface-2);border-color:color-mix(in srgb,var(--muted) 55%,var(--line))}
-.filters button[aria-pressed=true]{border-color:var(--info);background:color-mix(in srgb,var(--info) 10%,var(--surface));color:var(--info);font-weight:600}
+.filters button,.theme-filters button,.tool-group button,.nav-arrows button,.layout-toggle,.theme-toggle,.help-toggle{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:6px 11px;font-size:12px;font-weight:500;line-height:1.4;transition:background .15s,border-color .15s,box-shadow .15s}
+.filters button:hover,.theme-filters button:hover,.tool-group button:hover,.nav-arrows button:hover,.layout-toggle:hover,.theme-toggle:hover,.help-toggle:hover{background:var(--surface-2);border-color:color-mix(in srgb,var(--muted) 55%,var(--line))}
+.filters button[aria-pressed=true],.theme-filters button[aria-pressed=true]{border-color:var(--info);background:color-mix(in srgb,var(--info) 10%,var(--surface));color:var(--info);font-weight:600}
 .segmented{display:inline-flex;gap:2px;padding:3px;border-radius:10px;background:var(--soft)}
 .segmented button,.tool-group .segmented button{border:0;border-radius:7px;background:transparent;padding:5px 13px;font-size:12px;font-weight:500;color:var(--muted)}
 .segmented button:hover,.tool-group .segmented button:hover{background:transparent;color:var(--fg)}
@@ -359,6 +469,31 @@ input[type=range]{width:130px;height:20px;margin:0;background:transparent;accent
 .diff-overlay{position:relative;z-index:1}
 .diff-hint{margin:8px 2px 0;color:var(--muted);font-size:12px}
 
+/* Tested themes: filter, summary, switcher and comparison */
+.theme-filters{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.theme-filters .tool-label{margin-right:2px}
+.theme-chip{display:inline-block;margin-left:8px;padding:1px 9px;border:1px solid var(--line);border-radius:999px;background:var(--surface-2);color:var(--muted);font-size:11px;font-weight:600;vertical-align:middle}
+.theme-summary{width:100%;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+.theme-summary table{width:100%;margin-top:6px;border-collapse:collapse;font-size:12px}
+.theme-summary th,.theme-summary td{padding:4px 10px 4px 0;text-align:left;font-weight:500}
+.theme-summary thead th{color:var(--muted);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.theme-summary .n{text-align:right;font-variant-numeric:tabular-nums}
+.theme-summary .zero{color:var(--muted);opacity:.55}
+.theme-summary .bad{color:var(--bad);font-weight:700}
+.link-button{border:0;background:transparent;padding:0;color:var(--info);font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.link-button[aria-pressed=true]{color:var(--fg);text-decoration:none;box-shadow:inset 0 -2px var(--info)}
+.theme-switcher{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin-bottom:12px}
+.theme-tab{display:inline-flex;align-items:center;gap:7px}
+.theme-tab .dot{margin-top:0}
+.theme-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:0 0 14px}
+.theme-grid[hidden]{display:none}
+.theme-tile{margin:0;padding:6px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadow)}
+.theme-tile[data-current=true]{border-color:var(--info)}
+.theme-tile figcaption{display:flex;align-items:center;gap:8px;padding:3px 4px 8px;font-size:12px;font-weight:700;color:var(--muted)}
+.tile-body{display:flex;align-items:flex-start;justify-content:center;width:100%;min-height:110px;padding:0;border:0;border-radius:6px;background:var(--checker);text-align:left}
+.tile-image{display:block;width:100%;height:auto;max-height:260px;object-fit:contain;object-position:top center}
+.tile-note{padding:16px;color:var(--muted);font-size:12px}
+
 /* Details, states, notes */
 .scenario-meta{margin-top:16px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);color:var(--muted)}
 .scenario-meta summary{cursor:pointer;font-weight:600}
@@ -402,6 +537,7 @@ const SCRIPT = `
   var MAX_SCALE = 8;
   var THEMES = ['auto', 'light', 'dark'];
   var currentFilter = 'all';
+  var currentThemeFilter = 'all';
   var search = document.querySelector('.search');
   var layoutToggle = document.querySelector('.layout-toggle');
   var themeToggle = document.querySelector('.theme-toggle');
@@ -445,7 +581,22 @@ const SCRIPT = `
     return links.filter(function (link) {
       var statusMatch = currentFilter === 'all' || link.getAttribute('data-status') === currentFilter;
       var searchMatch = !query || link.getAttribute('data-search').includes(query);
-      return statusMatch && searchMatch;
+      var themeMatch = currentThemeFilter === 'all' || link.getAttribute('data-scenario-theme') === currentThemeFilter;
+      return statusMatch && searchMatch && themeMatch;
+    });
+  }
+
+  function setFilter(value) {
+    currentFilter = value;
+    document.querySelectorAll('[data-filter-value]').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-filter-value') === value));
+    });
+  }
+
+  function setThemeFilter(value) {
+    currentThemeFilter = value;
+    document.querySelectorAll('[data-theme-filter]').forEach(function (button) {
+      button.setAttribute('aria-pressed', String(button.getAttribute('data-theme-filter') === value));
     });
   }
 
@@ -587,6 +738,33 @@ const SCRIPT = `
         button.setAttribute('aria-pressed', String(button === filter));
       });
       select(activeId, false);
+      return;
+    }
+    var themeFilter = target.closest('[data-theme-filter]');
+    if (themeFilter) {
+      setThemeFilter(themeFilter.getAttribute('data-theme-filter'));
+      select(activeId, false);
+      return;
+    }
+    var jump = target.closest('[data-goto]');
+    if (jump) {
+      var wanted = jump.getAttribute('data-goto');
+      var wantedLink = links.find(function (link) { return link.getAttribute('data-id') === wanted; });
+      if (wantedLink && !visibleLinks().includes(wantedLink)) {
+        setFilter('all');
+        setThemeFilter('all');
+        search.value = '';
+      }
+      select(wanted, true);
+      return;
+    }
+    var gridToggle = target.closest('[data-theme-grid-toggle]');
+    if (gridToggle) {
+      var grid = gridToggle.closest('.scenario-view').querySelector('.theme-grid');
+      var opening = grid.hidden;
+      grid.hidden = !opening;
+      gridToggle.setAttribute('aria-expanded', String(opening));
+      gridToggle.textContent = opening ? 'Hide theme comparison' : 'Compare all themes';
       return;
     }
     if (target.closest('.layout-toggle')) { setLayout(report.getAttribute('data-layout') !== 'wide'); return; }
@@ -763,6 +941,32 @@ export function renderReportHtml(file: ResultsFile): string {
   );
   const initiallySelected =
     ordered.find((scenario) => scenario.outcome.status !== 'passed') ?? ordered[0];
+  // Themes, in the order the run listed them, and the scenarios of each story per theme.
+  const themeOrder: string[] = [];
+  const siblingsByKey = new Map<string, ScenarioEntry[]>();
+  for (const scenario of file.scenarios) {
+    const theme = themeOf(scenario);
+    const key = themeGroupKey(scenario);
+    if (theme === undefined || key === undefined) continue;
+    if (!themeOrder.includes(theme)) themeOrder.push(theme);
+    siblingsByKey.set(key, [...(siblingsByKey.get(key) ?? []), scenario]);
+  }
+  for (const group of siblingsByKey.values()) {
+    group.sort(
+      (a, b) => themeOrder.indexOf(themeOf(a) ?? '') - themeOrder.indexOf(themeOf(b) ?? ''),
+    );
+  }
+  const themeFilters =
+    themeOrder.length === 0
+      ? ''
+      : '<div class="theme-filters" role="group" aria-label="Filter by tested theme"><span class="tool-label">Theme</span>' +
+        ['all', ...themeOrder]
+          .map(
+            (theme) =>
+              `<button type="button" data-theme-filter="${e(theme)}" aria-pressed="${theme === 'all'}">${theme === 'all' ? 'All' : e(theme)}</button>`,
+          )
+          .join('') +
+        '</div>';
   const environment =
     file.environment === undefined
       ? ''
@@ -792,7 +996,7 @@ export function renderReportHtml(file: ResultsFile): string {
         `${scenario.name} ${scenario.id} ${summaryText(scenario, file.reference !== undefined)}`.toLocaleLowerCase();
       return (
         `<button type="button" class="scenario-link" data-id="${e(scenario.id)}" data-status="${status}" ` +
-        `data-search="${e(searchText)}" aria-current="${selected}"${selected ? '' : ' hidden'}>` +
+        `data-search="${e(searchText)}" data-scenario-theme="${e(themeOf(scenario) ?? '')}" aria-current="${selected}"${selected ? '' : ' hidden'}>` +
         `<span class="dot ${status}" aria-hidden="true"></span><span class="link-copy">` +
         `<span class="link-name">${e(scenario.name)}</span><span class="link-id">${e(scenario.id)}</span></span></button>`
       );
@@ -800,7 +1004,12 @@ export function renderReportHtml(file: ResultsFile): string {
     .join('');
   const scenarioViews = ordered
     .map((scenario) =>
-      scenarioView(scenario, file.reference !== undefined, scenario.id === initiallySelected?.id),
+      scenarioView(
+        scenario,
+        file.reference !== undefined,
+        scenario.id === initiallySelected?.id,
+        siblingsByKey.get(themeGroupKey(scenario) ?? '') ?? [],
+      ),
     )
     .join('');
 
@@ -835,9 +1044,9 @@ export function renderReportHtml(file: ResultsFile): string {
 <header class="topbar"><div class="brand"><svg class="mark" viewBox="70 270 890 480" aria-hidden="true" focusable="false"><defs><linearGradient id="viewev-check" x1=".35" y1=".9" x2=".9" y2=".1"><stop stop-color="#c51ce8"/><stop offset=".45" stop-color="#713cff"/><stop offset="1" stop-color="#0787f6"/></linearGradient></defs><path fill="#0c132d" fill-rule="evenodd" d="M414 287L481 290L543 309L603 345L656 394L655 400L597 455L543 407L500 385L444 374L390 380L367 388L328 410L210 509L333 615L444 733L443 738L410 737L372 730L340 719L302 699L222 633L88 513L88 507L95 499L293 331L353 300Z M420 417L449 419L475 432L496 457L505 488L502 518L486 548L465 565L436 574L407 571L381 557L364 537L353 501L356 472L370 445L392 426Z"/><path fill="url(#viewev-check)" d="M831 298L935 298L938 306L514 728L506 732L496 729L404 629L397 615L506 615L817 304Z"/></svg><div><h1>Viewev visual review</h1><div class="run-meta"><time datetime="${e(file.startedAt)}">${e(file.startedAt)}</time> · ${file.durationMs} ms${environment ? ` · ${environment}` : ''}${reference ? ` · ${reference}` : ''}</div></div></div>
 <div class="topbar-actions"><div class="summary-counts" aria-label="Run summary">${countPills}<span class="count total"><strong>${counts.all}</strong> Total</span></div><div class="nav-arrows"><button type="button" data-move="-1" aria-label="Previous scenario" title="Previous scenario (K)">←</button><span class="active-position" aria-live="polite"></span><button type="button" data-move="1" aria-label="Next scenario" title="Next scenario (J)">→</button></div><button class="layout-toggle" type="button" aria-controls="report-content" aria-pressed="false">Expand comparison</button><button class="theme-toggle" type="button" data-theme-value="auto" title="Switch between automatic, light and dark theme">Theme: Auto</button><button class="help-toggle" type="button" aria-expanded="false" aria-controls="shortcuts" title="Keyboard shortcuts (?)">Shortcuts</button></div></header>
 <div class="report" id="report-content" data-filter="all" data-layout="standard">
-<aside class="sidebar" aria-label="Scenario navigation"><div class="sidebar-top"><input class="search" type="search" placeholder="Search scenarios ( / )" aria-label="Search scenarios"><div class="filters" role="group" aria-label="Filter scenarios">${filterButtons}</div></div>
+<aside class="sidebar" aria-label="Scenario navigation"><div class="sidebar-top"><input class="search" type="search" placeholder="Search scenarios ( / )" aria-label="Search scenarios"><div class="filters" role="group" aria-label="Filter scenarios">${filterButtons}</div>${themeFilters}</div>
 <nav class="scenario-list">${navigation || '<p class="empty-list">No scenarios were run.</p>'}<p class="empty-list no-matches" hidden>No scenarios match this filter.</p></nav></aside>
-<main class="workspace"><div class="context">${selection}${warnings}</div>${scenarioViews || '<div class="empty-state"><strong>No scenarios were run</strong><p>Check the provider configuration and scenario discovery output.</p></div>'}${notes}<footer class="footer">Generated by Viewev. ${file.reference !== undefined ? `Reference screenshots were captured from ${e(file.reference.ref)} (${e(file.reference.commit.slice(0, 12))}).` : 'Expected screenshots come from the configured baseline set.'}</footer></main>
+<main class="workspace"><div class="context">${themeSummary(file.scenarios, themeOrder, filterLabels)}${selection}${warnings}</div>${scenarioViews || '<div class="empty-state"><strong>No scenarios were run</strong><p>Check the provider configuration and scenario discovery output.</p></div>'}${notes}<footer class="footer">Generated by Viewev. ${file.reference !== undefined ? `Reference screenshots were captured from ${e(file.reference.ref)} (${e(file.reference.commit.slice(0, 12))}).` : 'Expected screenshots come from the configured baseline set.'}</footer></main>
 </div>
 <div class="shortcuts" id="shortcuts" role="dialog" aria-label="Keyboard shortcuts" hidden><h2>Keyboard shortcuts</h2><dl>
 <dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Next / previous scenario</dd>

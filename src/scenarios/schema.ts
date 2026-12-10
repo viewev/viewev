@@ -35,6 +35,7 @@ const scenarioSchema = z
     capture: z
       .object({
         waitForSelector: z.string().min(1).optional(),
+        verifySelector: z.string().min(1).optional(),
         disableAnimations: z.boolean().optional(),
       })
       .strict()

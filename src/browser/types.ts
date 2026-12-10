@@ -22,6 +22,8 @@ export interface CaptureRequest {
   /** Screenshots are always of the viewport, never the full page. */
   readonly viewport: Size;
   readonly waitForSelector?: string;
+  /** Must match before the screenshot; proves a variant such as a theme was applied. */
+  readonly verifySelector?: string;
   readonly disableAnimations: boolean;
   readonly timeoutMs: number;
 }

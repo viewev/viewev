@@ -143,6 +143,20 @@ class PlaywrightSession implements CaptureSession {
           timeout: request.timeoutMs,
         });
       }
+      if (request.verifySelector !== undefined) {
+        // Checked after the page is ready and before fonts and images settle, because a theme can
+        // change both. A page that never matches is reported instead of captured in the wrong theme.
+        try {
+          await page.waitForSelector(request.verifySelector, {
+            state: 'attached',
+            timeout: request.timeoutMs,
+          });
+        } catch {
+          throw new Error(
+            `Variant not applied: "${request.verifySelector}" did not match within ${request.timeoutMs} ms.`,
+          );
+        }
+      }
       const settleTimeoutMs = request.timeoutMs + PAGE_RESPONSE_GRACE_MS;
       await within(
         page.evaluate(waitForFonts(request.timeoutMs)),

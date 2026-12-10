@@ -5,7 +5,26 @@ Releases before 0.1.0-beta.9 are not itemised; see the Git history.
 
 ## Unreleased
 
-No changes yet.
+### Added
+
+- `themes` option: render every story once per theme without writing one variant per theme.
+  `themes.values` lists the themes, `themes.apply.storybookGlobal` names the Storybook global that
+  selects one, and the optional `themes.verify.selector` (with a `{theme}` placeholder) must match
+  before the screenshot is taken, so a theme that was not applied fails the scenario with an error
+  instead of passing in the wrong theme. Themes combine with `variants`; ids look like
+  `button--primary@g100` or `button--primary@g100@sm`. Existing `variants` configs behave as
+  before.
+- `verifySelector` in a scenario's capture options, waited for after the page is ready.
+- `--theme <names...>` on `viewev test`, `viewev scenarios list` and `viewev capture` limits a run
+  to some themes; an unknown name is a configuration error that lists the configured themes. In a
+  branch comparison the target branch is filtered the same way, so other themes are not reported
+  as removed stories.
+- A story tagged `viewev-skip-theme-<name>` is left out of that theme only.
+- `viewev doctor` checks themes: it renders up to three stories in every theme, fails when a theme
+  cannot be captured, and warns when every theme renders identically or `themes.verify` is not set.
+- The HTML report shows themes: a theme filter, a "Results by theme" table, a theme chip, a switcher
+  between the same story in every theme and a "Compare all themes" view. Reports of runs without
+  themes are unchanged.
 
 ## 0.1.0-beta.9
 

@@ -31,6 +31,10 @@ export function registerTestCommand(program: Command, context: CommandContext): 
     )
     .option('-v, --verbose', 'also print scenarios that passed')
     .option(
+      '--theme <names...>',
+      'only scenarios rendered in these themes (needs "themes" in the config)',
+    )
+    .option(
       '--baseline-dir <dir>',
       'use this directory as the approved baselines instead of reading them from Git',
     )
@@ -53,34 +57,40 @@ export function registerTestCommand(program: Command, context: CommandContext): 
     .option('--base <ref>', 'branch or commit to measure --changed from (default: impact.baseRef)')
     .action(async (options: TestOptions) => {
       rejectConflictingOptions(options);
-      await withDiscovery(context, options.filter, async (discovery) => {
-        const { config } = discovery.loaded;
-        const usesImageBaselines =
-          options.baselineDir !== undefined || options.baseRef !== undefined;
+      await withDiscovery(
+        context,
+        options.filter,
+        async (discovery) => {
+          const { config } = discovery.loaded;
+          const usesImageBaselines =
+            options.baselineDir !== undefined || options.baseRef !== undefined;
 
-        // GitHub sets GITHUB_BASE_REF to an empty string outside pull requests.
-        const githubBaseRef = pullRequestTargetRef(context.io.env);
-        const referenceRef =
-          options.compareRef ??
-          (usesImageBaselines ? undefined : (githubBaseRef ?? config.reference?.baseRef));
+          // GitHub sets GITHUB_BASE_REF to an empty string outside pull requests.
+          const githubBaseRef = pullRequestTargetRef(context.io.env);
+          const referenceRef =
+            options.compareRef ??
+            (usesImageBaselines ? undefined : (githubBaseRef ?? config.reference?.baseRef));
 
-        if (
-          githubBaseRef !== undefined &&
-          config.reference === undefined &&
-          options.compareRef === undefined &&
-          !usesImageBaselines
-        ) {
-          throw new ConfigError(
-            'Pull request visual tests must render the target branch. Add reference.build to viewev.config, ' +
-              'or explicitly select the legacy image-baseline mode with --base-ref.',
-          );
-        }
+          if (
+            githubBaseRef !== undefined &&
+            config.reference === undefined &&
+            options.compareRef === undefined &&
+            !usesImageBaselines
+          ) {
+            throw new ConfigError(
+              'Pull request visual tests must render the target branch. Add reference.build to viewev.config, ' +
+                'or explicitly select the legacy image-baseline mode with --base-ref.',
+            );
+          }
 
-        if (referenceRef !== undefined) {
-          await runBranchComparison(context, discovery, referenceRef, options);
-        } else {
-          await runBaselineComparison(context, discovery, options);
-        }
-      });
+          if (referenceRef !== undefined) {
+            await runBranchComparison(context, discovery, referenceRef, options);
+          } else {
+            await runBaselineComparison(context, discovery, options);
+          }
+        },
+        undefined,
+        options.theme,
+      );
     });
 }

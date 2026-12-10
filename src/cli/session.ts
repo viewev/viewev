@@ -1,6 +1,7 @@
 import { createPlaywrightCapturer } from '../browser/playwright/index.js';
 import type { CaptureSession } from '../browser/types.js';
 import type { LoadedConfig } from '../config/load.js';
+import { themeNames } from '../config/themes.js';
 import { captureEnvironmentFrom } from '../core/capture-settings.js';
 import { discoverScenarios } from '../core/discovery.js';
 import type { SelectionInfo } from '../core/result.js';
@@ -26,14 +27,36 @@ export interface Discovery {
   readonly impact?: SelectionInfo;
 }
 
+/**
+ * Rejects a --theme that cannot match anything, so a typo does not look like "no scenarios".
+ * Without this the run would stop with a generic empty selection.
+ */
+function requireKnownThemes(loaded: LoadedConfig, themes: readonly string[] | undefined): void {
+  if (themes === undefined || themes.length === 0) return;
+  const configured = loaded.config.themes;
+  if (configured === undefined) {
+    throw new ConfigError('--theme needs a "themes" option in the config.');
+  }
+  const known = themeNames(configured);
+  const unknown = themes.filter((theme) => !known.includes(theme));
+  if (unknown.length > 0) {
+    throw new ConfigError(
+      `Unknown theme ${unknown.map((theme) => `"${theme}"`).join(', ')}. ` +
+        `Configured themes: ${known.join(', ')}.`,
+    );
+  }
+}
+
 /** Loads the config, opens the Storybook, discovers and filters scenarios, then cleans up. */
 export async function withDiscovery<T>(
   context: CommandContext,
   filter: readonly string[] | undefined,
   action: (discovery: Discovery) => Promise<T>,
   impact?: ImpactRequest,
+  themes?: readonly string[],
 ): Promise<T> {
   const loaded = await loadConfigFor(context);
+  requireKnownThemes(loaded, themes);
   const source = await openConfiguredStorybook(loaded);
   try {
     const discovered = await discoverScenarios(source.provider, {
@@ -42,6 +65,7 @@ export async function withDiscovery<T>(
     const filtered = selectScenarios(discovered, {
       include: filter ?? loaded.config.include,
       exclude: loaded.config.exclude,
+      themes,
     });
 
     if (impact === undefined) {

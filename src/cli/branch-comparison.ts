@@ -58,6 +58,7 @@ export async function runBranchComparison(
     const base = selectScenarios(baseDiscovered, {
       include: options.filter ?? config.include,
       exclude: config.exclude,
+      themes: options.theme,
     });
     const allById = new Map<string, VisualScenario>();
     for (const scenario of base) allById.set(scenario.id, scenario);

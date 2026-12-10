@@ -8,6 +8,14 @@ import type { StorybookEntry } from './storybook-index.js';
 export const SKIP_TAG = 'viewev-skip';
 
 /**
+ * A story carrying `viewev-skip-theme-<name>` is not captured in that theme, for example
+ * `viewev-skip-theme-g100` for a story that only makes sense on a light background.
+ */
+export function themeSkipTag(theme: string): string {
+  return `viewev-skip-theme-${theme}`;
+}
+
+/**
  * Storybook marks the preview body with `sb-show-main` once a story has rendered, and with
  * `sb-show-errordisplay` when rendering failed. Both are DOM class names, not internal APIs.
  */
@@ -18,6 +26,10 @@ export interface StorybookVariant {
   readonly name: string;
   readonly globals?: Readonly<Record<string, string>>;
   readonly viewport?: Size;
+  /** The theme this variant renders, when it comes from the `themes` option. */
+  readonly theme?: string;
+  /** Selector that must match before the screenshot, proving the variant was applied. */
+  readonly verifySelector?: string;
 }
 
 export interface ConversionOptions {
@@ -117,27 +129,44 @@ export function toStorybookScenarios(
   };
 
   return capturable.flatMap((entry) =>
-    variants.map((variant): VisualScenario => {
-      const baseId = baseIdFor(entry);
-      return {
-        id: (variant === undefined ? baseId : `${baseId}@${variant.name}`) as ScenarioId,
-        name:
-          `${entry.title} / ${entry.name}` + (variant === undefined ? '' : ` [${variant.name}]`),
-        group: entry.title
-          .split('/')
-          .map((segment) => segment.trim())
-          .filter((segment) => segment.length > 0),
-        target: { kind: 'url', url: storyUrl(options.baseUrl, entry.id, variant?.globals) },
-        origin: {
-          provider: 'storybook',
-          ref: entry.id,
-          ...(entry.importPath !== undefined ? { source: entry.importPath } : {}),
-        },
-        viewport: variant?.viewport ?? options.viewport,
-        ...(variant !== undefined ? { variant: { name: variant.name } } : {}),
-        capture: { waitForSelector: READY_SELECTOR },
-        ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
-      };
-    }),
+    variants
+      .filter(
+        (variant) =>
+          variant?.theme === undefined || !(entry.tags ?? []).includes(themeSkipTag(variant.theme)),
+      )
+      .map((variant): VisualScenario => {
+        const baseId = baseIdFor(entry);
+        return {
+          id: (variant === undefined ? baseId : `${baseId}@${variant.name}`) as ScenarioId,
+          name:
+            `${entry.title} / ${entry.name}` + (variant === undefined ? '' : ` [${variant.name}]`),
+          group: entry.title
+            .split('/')
+            .map((segment) => segment.trim())
+            .filter((segment) => segment.length > 0),
+          target: { kind: 'url', url: storyUrl(options.baseUrl, entry.id, variant?.globals) },
+          origin: {
+            provider: 'storybook',
+            ref: entry.id,
+            ...(entry.importPath !== undefined ? { source: entry.importPath } : {}),
+          },
+          viewport: variant?.viewport ?? options.viewport,
+          ...(variant !== undefined
+            ? {
+                variant: {
+                  name: variant.name,
+                  ...(variant.theme !== undefined ? { theme: variant.theme } : {}),
+                },
+              }
+            : {}),
+          capture: {
+            waitForSelector: READY_SELECTOR,
+            ...(variant?.verifySelector !== undefined
+              ? { verifySelector: variant.verifySelector }
+              : {}),
+          },
+          ...(entry.tags !== undefined ? { tags: entry.tags } : {}),
+        };
+      }),
   );
 }

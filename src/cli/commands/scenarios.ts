@@ -14,6 +14,10 @@ export function registerScenariosCommand(program: Command, context: CommandConte
       'only scenarios whose id matches a glob pattern (replaces "include" from the config)',
     )
     .option(
+      '--theme <names...>',
+      'only scenarios rendered in these themes (needs "themes" in the config)',
+    )
+    .option(
       '--changed',
       'only scenarios affected by the changes since the base branch (needs "impact" in the config)',
     )
@@ -22,6 +26,7 @@ export function registerScenariosCommand(program: Command, context: CommandConte
     .action(
       async (options: {
         filter?: string[];
+        theme?: string[];
         changed?: boolean;
         base?: string;
         verbose?: boolean;
@@ -49,6 +54,7 @@ export function registerScenariosCommand(program: Command, context: CommandConte
             }
           },
           impact,
+          options.theme,
         );
       },
     );

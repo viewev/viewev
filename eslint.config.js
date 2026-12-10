@@ -63,6 +63,9 @@ export default tseslint.config(
       'src/browser/**/*.ts',
       'src/config/**/*.ts',
       'src/reference/**/*.ts',
+      'src/impact/**/*.ts',
+      'src/reporting/**/*.ts',
+      'src/ci/**/*.ts',
       'src/shared/**/*.ts',
     ],
     rules: {

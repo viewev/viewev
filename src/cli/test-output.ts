@@ -19,6 +19,8 @@ export interface TestOptions {
   base?: string;
   baseRef?: string;
   compareRef?: string;
+  /** Only scenarios rendered in these themes (needs "themes" in the config). */
+  theme?: string[];
 }
 
 /**

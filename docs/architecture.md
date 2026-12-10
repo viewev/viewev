@@ -39,14 +39,11 @@ ESLint enforces the rules it can express (`eslint.config.js`):
 - Only `src/browser/playwright` may import Playwright (every source file).
 - `core` imports interfaces only: no adapters, no Playwright implementation, no `pixelmatch` or
   `pngjs`, no `cli`.
-- `scenarios`, `comparison`, `baselines`, `browser`, `config`, `reference` and `shared` must not
-  import adapters or `cli`.
+- `scenarios`, `comparison`, `baselines`, `browser`, `config`, `reference`, `impact`, `reporting`,
+  `ci` and `shared` must not import adapters or `cli`.
 - Only `cli` should wire concrete adapters and implementations together. That includes opening the
   target branch's Storybook (`cli/reference.ts`), which combines the `reference` worktree and
   build modules with the Storybook adapter.
-
-Known gap: `impact`, `reporting` and `ci` are not covered by the last two rules yet. Extending the
-lint rules to those folders is planned work.
 
 ## Scenario model
 

@@ -153,6 +153,7 @@ Everything except `provider` has a default. Unknown keys are rejected, so typos 
 | `include`, `exclude`              | `[]`                      | Glob patterns matched against scenario ids. Empty `include` means every scenario         |
 | `viewport`                        | `1280` x `720`            | Default viewport. Screenshots are always of the viewport, never the full page            |
 | `variants`                        | `[]`                      | Extra renderings of every story; see [Variants](#variants)                               |
+| `themes`                          | none                      | Render every story once per theme, and check it applied; see [Themes](#themes)           |
 | `capture.deviceScaleFactor`       | `1`                       | Pixel density, up to `4`                                                                 |
 | `capture.locale`                  | `en-US`                   | Browser locale                                                                           |
 | `capture.timezoneId`              | `UTC`                     | Browser time zone                                                                        |
@@ -196,6 +197,45 @@ variants: [
 
 `globals` are Storybook globals, passed to the story as `globals=key:value`. Use
 `--filter '*@g100'` to run one variant.
+
+### Themes
+
+To test a design system's themes, list them under `themes` instead of writing one variant per
+theme. Viewev does not know any design system: you say which Storybook global selects the theme
+and, optionally, what the page looks like once the theme is on.
+
+```js
+themes: {
+  values: ['white', 'g10', 'g90', 'g100'],
+  apply: { storybookGlobal: 'backgrounds.value' },
+  verify: { selector: 'html[data-carbon-theme="{theme}"]' },
+},
+```
+
+- Every story is captured once per theme, with ids like `button--primary@g100`. Baselines, branch
+  comparison, `--filter` and the report treat each theme as its own scenario.
+- An entry in `values` is a name, or `{ name, value }` when the value your app expects is not safe
+  in a file name (the name is used in ids; the value is what the global is set to).
+- `verify.selector` is a CSS selector that must match before the screenshot is taken; `{theme}` is
+  replaced with the theme's value. A theme that is not applied makes the scenario fail with an
+  error, instead of passing in the wrong theme. It also makes Viewev wait for decorators that set
+  the theme after the story has rendered.
+- Themes combine with `variants`: with a `sm` viewport variant, ids look like
+  `button--primary@g100@sm`. A variant must not set the global that `themes.apply` sets.
+- `--theme g100` (also `--theme g10 g100`) on `viewev test`, `viewev scenarios list` and
+  `viewev capture` runs only those themes. An unknown theme name is an error that lists the
+  configured ones. Combine it with `--filter` to narrow further.
+- Tag a story `viewev-skip-theme-g100` to leave it out of that theme only, for example a story
+  that only makes sense on a light background. `viewev-skip` still skips a story everywhere.
+- `viewev doctor` renders up to three stories in every theme. It fails when a theme cannot be
+  captured (for example the `verify` selector never matches) and warns when every theme renders
+  identically, which means the theme is probably not being applied. It also warns when
+  `themes.verify` is not set.
+- The HTML report understands themes: a theme filter next to the status filters, a "Results by
+  theme" table (click a theme to filter), a theme chip on each scenario, and a theme switcher that
+  jumps between the same story in every theme. "Compare all themes" lays the story's themes side
+  by side. Only themes with a difference have screenshots in the report, so a theme that passed
+  shows "Looks the same" instead of an image. Reports of runs without themes are unchanged.
 
 ## Platforms
 

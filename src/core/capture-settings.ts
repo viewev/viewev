@@ -19,6 +19,9 @@ export function captureRequestFor(scenario: VisualScenario, config: ViewevConfig
     url: scenario.target.url,
     viewport: scenario.viewport,
     waitForSelector: scenario.capture?.waitForSelector,
+    ...(scenario.capture?.verifySelector !== undefined
+      ? { verifySelector: scenario.capture.verifySelector }
+      : {}),
     disableAnimations: scenario.capture?.disableAnimations ?? config.capture.disableAnimations,
     timeoutMs: config.capture.timeoutMs,
   };
