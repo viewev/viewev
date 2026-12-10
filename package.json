@@ -1,6 +1,6 @@
 {
   "name": "viewev",
-  "version": "0.1.0-beta.10",
+  "version": "0.1.0-beta.11",
   "description": "Visual evaluation for the web. Open-source visual regression testing for web interfaces.",
   "license": "MIT",
   "homepage": "https://github.com/viewev/viewev#readme",
